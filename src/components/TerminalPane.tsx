@@ -52,13 +52,36 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
     termRef.current = term;
     fitRef.current = fit;
     const viewport = element.querySelector(".xterm-viewport");
+    const bar = document.createElement("div");
+    const thumb = document.createElement("i");
+    bar.className = "term-scroll";
+    bar.append(thumb);
+    element.append(bar);
     let hideScrollbar = 0;
+    const placeThumb = () => {
+      if (!(viewport instanceof HTMLElement)) return;
+      const view = viewport.clientHeight;
+      const total = viewport.scrollHeight;
+      const track = bar.clientHeight;
+      if (total <= view + 1 || track <= 0) {
+        bar.hidden = true;
+        return;
+      }
+      bar.hidden = false;
+      const height = Math.max(36, Math.round((view / total) * track));
+      const travel = Math.max(0, track - height);
+      const top = total === view ? 0 : (viewport.scrollTop / (total - view)) * travel;
+      thumb.style.height = `${height}px`;
+      thumb.style.transform = `translateY(${Math.round(top)}px)`;
+    };
     const revealScrollbar = () => {
+      placeThumb();
       element.classList.add("is-scrolling");
       window.clearTimeout(hideScrollbar);
       hideScrollbar = window.setTimeout(() => element.classList.remove("is-scrolling"), 700);
     };
     viewport?.addEventListener("scroll", revealScrollbar, { passive: true });
+    const scrollDisposable = term.onScroll(() => revealScrollbar());
 
     const writeOutput = (payload: string) => {
       term.write(decodeBase64(payload));
@@ -123,13 +146,16 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
       const box = element.getBoundingClientRect();
       if (box.width < 48 || box.height < 32) return;
       fit.fit();
+      placeThumb();
     });
     observer.observe(element);
 
     return () => {
       disposed = true;
       viewport?.removeEventListener("scroll", revealScrollbar);
+      scrollDisposable.dispose();
       window.clearTimeout(hideScrollbar);
+      bar.remove();
       element.classList.remove("is-scrolling");
       onData.dispose();
       onResize.dispose();
@@ -171,12 +197,12 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
 function scrollbarInk(background: string) {
   const hex = background.replace("#", "");
   const value = Number.parseInt(hex.slice(0, 6), 16);
-  if (!Number.isFinite(value) || hex.length < 6) return "rgba(255, 255, 255, 0.72)";
+  if (!Number.isFinite(value) || hex.length < 6) return "rgba(255, 255, 255, 0.9)";
   const red = (value >> 16) & 255;
   const green = (value >> 8) & 255;
   const blue = value & 255;
   const luma = (red * 299 + green * 587 + blue * 114) / 1000;
-  return luma > 160 ? "rgba(28, 32, 44, 0.55)" : "rgba(255, 255, 255, 0.72)";
+  return luma > 160 ? "rgba(28, 32, 44, 0.72)" : "rgba(255, 255, 255, 0.9)";
 }
 
 function terminalTheme(theme: TermPalette, showImage: boolean) {
