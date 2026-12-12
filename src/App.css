@@ -199,6 +199,11 @@ button { cursor: pointer; }
   background: transparent !important;
 }
 
+.term-host .xterm .xterm-helper-textarea {
+  left: 0;
+  opacity: 0.01;
+}
+
 .term-host .xterm-viewport {
   scrollbar-width: none;
 }

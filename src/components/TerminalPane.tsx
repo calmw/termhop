@@ -3,6 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { decodeBase64, explain, onTermData, onTermExit, termClose, termOpenLocal, termOpenSerial, termOpenSsh, termResize, termWrite } from "../api";
 import { localizeError, translate, useI18n } from "../i18n";
+import { terminalFontStack } from "../fonts";
 import { toXtermTheme, type TermPalette } from "../themes";
 import type { SessionKind } from "../types";
 
@@ -36,15 +37,16 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
     if (!element) return;
 
     const term = new Terminal({
-      fontFamily,
+      fontFamily: terminalFontStack(fontFamily),
       fontSize,
-      fontWeight: theme.id === "termhop-dark" ? "500" : "400",
-      fontWeightBold: "700",
+      fontWeight: "normal",
+      fontWeightBold: "bold",
       lineHeight,
       cursorStyle: "block",
       cursorBlink: true,
       scrollback: 8000,
       allowTransparency: true,
+      rescaleOverlappingGlyphs: true,
       theme: terminalTheme(theme, showImage),
     });
     const fit = new FitAddon();
@@ -93,6 +95,9 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
       }
     });
     term.attachCustomKeyEventHandler((event) => {
+      // Confirming an IME candidate also reports Space, Enter, or a number.
+      // Let compositionend deliver the character, and do not pass that key through.
+      if (event.isComposing) return false;
       if (event.type !== "keydown" || !event.metaKey) return true;
       const key = event.key.toLowerCase();
       if (key === "c" && term.hasSelection()) {
@@ -138,10 +143,10 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
     const term = termRef.current;
     if (!term) return;
     term.options.theme = terminalTheme(theme, showImage);
-    term.options.fontFamily = fontFamily;
+    term.options.fontFamily = terminalFontStack(fontFamily);
     term.options.fontSize = fontSize;
-    term.options.fontWeight = theme.id === "termhop-dark" ? "500" : "400";
-    term.options.fontWeightBold = "700";
+    term.options.fontWeight = "normal";
+    term.options.fontWeightBold = "bold";
     term.options.lineHeight = lineHeight;
     if (active) {
       fitRef.current?.fit();

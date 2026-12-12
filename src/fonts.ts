@@ -24,6 +24,19 @@ export function findTerminalFont(id: string | null | undefined) {
   return terminalFonts.find((font) => font.id === id) ?? terminalFonts[0];
 }
 
+const genericFamilies = new Set(["monospace", "ui-monospace", "sans-serif", "serif"]);
+const cjkFamilies = ['"PingFang SC"', '"Hiragino Sans GB"', '"Heiti SC"', '"Noto Sans CJK SC"'];
+
+export function terminalFontStack(family: string) {
+  const parts = family.split(",").map((part) => part.trim()).filter(Boolean);
+  const bare = (name: string) => name.replace(/["']/g, "").toLowerCase();
+  const specific = parts.filter((part) => !genericFamilies.has(bare(part)));
+  const generic = parts.filter((part) => genericFamilies.has(bare(part)));
+  const have = new Set(specific.map(bare));
+  const cjk = cjkFamilies.filter((part) => !have.has(bare(part)));
+  return [...specific, ...cjk, ...generic].join(", ");
+}
+
 function fontIsInstalled(name: string) {
   const width = (family: string) => {
     const probe = document.createElement("span");
