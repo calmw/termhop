@@ -1,9 +1,18 @@
+mod db;
+
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let db = db::open().expect("无法打开 TermHop 数据库");
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .manage(db)
+        .invoke_handler(tauri::generate_handler![
+            db::hosts_list,
+            db::hosts_save,
+            db::hosts_delete,
+        ])
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
                 if let Ok(Some(monitor)) = window.primary_monitor() {
