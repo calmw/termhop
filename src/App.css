@@ -213,10 +213,10 @@ button { cursor: pointer; }
 
 .term-scroll {
   position: absolute;
-  top: 0;
-  right: 3px;
-  bottom: 0;
-  width: 6px;
+  top: 6px;
+  right: 4px;
+  bottom: 6px;
+  width: 4px;
   z-index: 3;
   pointer-events: none;
   opacity: 0;
@@ -224,10 +224,10 @@ button { cursor: pointer; }
 
 .term-host.is-scrolling .term-scroll { opacity: 1; }
 
-.term-scroll i {
+.term-scroll-thumb {
   display: block;
-  width: 100%;
-  border-radius: 999px;
+  width: 4px;
+  border-radius: 4px;
   background: var(--scrollbar, rgba(255, 255, 255, 0.9));
 }
 

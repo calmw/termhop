@@ -42,11 +42,14 @@ cd src-tauri && cargo check
 
 `npm run tauri dev` 固定使用 Vite 端口 1420。这个端口被占用时，开发命令会失败，避免连到别的项目上。
 
-发布安装包：
+发布安装包。Mac 安装包只能在 Mac 上打，Windows 安装包只能在 Windows 上打。
 
 ```bash
-npm run tauri build
+npm run tauri build -- --bundles dmg
+npm run tauri build -- --bundles nsis
 ```
+
+Mac 产物在 `src-tauri/target/release/bundle/dmg/`。Windows 产物在 `src-tauri/target/release/bundle/nsis/`，文件名类似 `TermHop_0.1.0_x64-setup.exe`。推送到 `main` 时，GitHub Actions 会在 Windows 上打这个安装包，并放到 `releases/`，供 README 下载。
 
 第一次 Rust 编译会比较久。改界面时 Vite 热更新。改 `src-tauri` 时 Tauri 重新编译并刷新窗口。改 `tauri.conf.json` 或 `capabilities/` 也会触发重新编译。
 

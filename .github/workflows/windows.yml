@@ -1,0 +1,45 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "src-tauri/**"
+      - "package.json"
+      - "package-lock.json"
+      - "index.html"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - ".github/workflows/windows.yml"
+
+jobs:
+  nsis:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run tauri build -- --bundles nsis
+      - name: Publish the installer next to the Mac download
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p releases
+          setup=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe)
+          cp "$setup" releases/TermHop_0.1.0_x64-setup.exe
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases/TermHop_0.1.0_x64-setup.exe
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git commit -m "Add the Windows installer."
+          git push

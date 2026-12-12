@@ -53,7 +53,8 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
     fitRef.current = fit;
     const viewport = element.querySelector(".xterm-viewport");
     const bar = document.createElement("div");
-    const thumb = document.createElement("i");
+    const thumb = document.createElement("span");
+    thumb.className = "term-scroll-thumb";
     bar.className = "term-scroll";
     bar.append(thumb);
     element.append(bar);
