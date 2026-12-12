@@ -14,7 +14,7 @@ Version **0.1.0**. The desktop shell is **Tauri 2**. The interface is English by
 
 The Mac build is not notarized. If macOS blocks the first launch, right-click TermHop, choose **Open**, then **Open** again. The Windows installer is not signed. If SmartScreen warns, choose **More info**, then **Run anyway**.
 
-A Windows installer has to be built on Windows. This Mac cannot produce it. Pushing to `main` runs that build and updates the Windows download above. On a Windows machine the command is `npm run tauri build -- --bundles nsis`.
+A Windows installer has to be built on Windows. Pushing to `main` runs that build and updates the Windows download above. Local package commands are in the [development doc](docs/development.md#本地打包).
 
 The longer docs under `docs/` are written in Chinese. This page is enough to build and run the app.
 
@@ -67,6 +67,26 @@ nvm use
 npm install
 npm run tauri dev
 ```
+
+## Package
+
+From the repo root, with Node 22 and Rust. A Mac package can only be built on a Mac. A Windows package can only be built on Windows, and that machine also needs the Visual Studio C++ build tools and WebView2.
+
+Mac (Apple Silicon):
+
+```bash
+npm run tauri build -- --bundles dmg
+```
+
+Output: `src-tauri/target/release/bundle/dmg/TermHop_0.1.0_aarch64.dmg`
+
+Windows (64-bit):
+
+```bash
+npm run tauri build -- --bundles nsis
+```
+
+Output: `src-tauri/target/release/bundle/nsis/TermHop_0.1.0_x64-setup.exe`
 
 ## Boundary
 

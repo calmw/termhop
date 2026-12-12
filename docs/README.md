@@ -10,4 +10,4 @@
 | [architecture.md](architecture.md) | 前后端怎么切，会话怎么走 |
 | [security.md](security.md) | 密码、私钥和主机密钥现在放在哪里 |
 | [roadmap.md](roadmap.md) | 这一版已经有什么，后面还做什么 |
-| [development.md](development.md) | 怎么在本机跑起来 |
+| [development.md](development.md) | 怎么在本机跑起来，以及怎么打安装包 |

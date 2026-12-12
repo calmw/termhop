@@ -14,7 +14,7 @@ TermHop 是一个本机优先的 SSH 客户端。主机和终端会话都留在�
 
 Mac 安装包没有做苹果公证。如果系统拦截第一次打开，在 TermHop 上右键，选**打开**，再点一次**打开**。Windows 安装包没有签名。如果 SmartScreen 拦截，选**更多信息**，再点**仍要运行**。
 
-Windows 安装包必须在 Windows 上打，这台 Mac 打不出来。推送到 `main` 后，GitHub 会自动打好并更新上面的下载。在 Windows 上的命令是 `npm run tauri build -- --bundles nsis`。
+Windows 安装包必须在 Windows 上打。推送到 `main` 后，GitHub 会自动打好并更新上面的 Windows 下载。本地打包命令见 [开发文档](docs/development.md#本地打包)。
 
 ## 现在能做什么
 
@@ -67,6 +67,26 @@ nvm use
 npm install
 npm run tauri dev
 ```
+
+## 本地打包
+
+在仓库根目录执行，需要 Node 22 和 Rust。Mac 安装包只能在 Mac 上打，Windows 安装包只能在 Windows 上打。Windows 上还需要 Visual Studio 的 C++ 构建工具，以及系统里的 WebView2。
+
+Mac（Apple 芯片）：
+
+```bash
+npm run tauri build -- --bundles dmg
+```
+
+产物：`src-tauri/target/release/bundle/dmg/TermHop_0.1.0_aarch64.dmg`
+
+Windows（64 位）：
+
+```bash
+npm run tauri build -- --bundles nsis
+```
+
+产物：`src-tauri/target/release/bundle/nsis/TermHop_0.1.0_x64-setup.exe`
 
 ## 参考边界
 
