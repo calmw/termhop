@@ -135,6 +135,7 @@ export function ThemeDrawer({
           )}
         </div>
       </div>
+      <p className="font-hint">{t("bg.sizeHint")}</p>
       <label className="opacity-row">
         <span>{t("bg.opacity", { value: backgroundOpacity })}</span>
         <input

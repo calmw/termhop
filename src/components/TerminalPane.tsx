@@ -152,7 +152,7 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
     <div
       className={showImage ? "term-host transparent" : "term-host"}
       ref={hostRef}
-      style={{ background: showImage ? "transparent" : theme.background }}
+      style={{ background: showImage ? "transparent" : theme.background, ["--scrollbar" as string]: theme.chrome }}
     />
   );
 }

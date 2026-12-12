@@ -54,10 +54,7 @@ pub fn run() {
         ])
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
-                if let Ok(Some(monitor)) = window.primary_monitor() {
-                    let origin = monitor.position();
-                    let _ = window.set_position(tauri::PhysicalPosition::new(origin.x + 64, origin.y + 64));
-                }
+                let _ = window.center();
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();

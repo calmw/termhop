@@ -71,7 +71,7 @@ src/
     NewTabView.tsx
     ThemeDrawer.tsx
 src-tauri/src/
-  lib.rs                  注册命令，把窗口放到主屏幕上
+  lib.rs                  注册命令，启动时把窗口在屏幕上居中
   db.rs
   term.rs
   files.rs
