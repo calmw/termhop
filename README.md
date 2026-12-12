@@ -6,6 +6,12 @@ TermHop is a local-first SSH client. Hosts and terminal sessions stay on this co
 
 Version **0.1.0**. The desktop shell is **Tauri 2**. The interface is English by default, and Simplified Chinese can be selected under Appearance. The application identifier is `app.termhop.desktop`.
 
+## Download
+
+[TermHop 0.1.0 for Mac (Apple Silicon)](https://github.com/calmw/termhop/raw/main/releases/TermHop_0.1.0_aarch64.dmg)
+
+The build is not notarized. If macOS blocks the first launch, right-click TermHop, choose **Open**, then **Open** again.
+
 The longer docs under `docs/` are written in Chinese. This page is enough to build and run the app.
 
 ## What works now
@@ -60,5 +66,3 @@ npm run tauri dev
 ## Boundary
 
 The layout follows a familiar SSH client: a host library, and terminals in top tabs. Termius binaries, icons, and the Termius name are not part of this repo.
-
-The module split looks at [Termimus v0.10.0](https://github.com/termimus/termimus-ssh/releases/tag/v0.10.0) (MIT). TermHop implements that shape on its own terms: SSH goes through the system OpenSSH, not an embedded russh client. Any code copied from that project keeps the original license header.

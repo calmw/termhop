@@ -6,6 +6,12 @@ TermHop 是一个本机优先的 SSH 客户端。主机和终端会话都留在�
 
 当前版本 **0.1.0**。桌面壳是 **Tauri 2**。界面默认英文，可在「外观」里改成简体中文。应用标识是 `app.termhop.desktop`。
 
+## 下载
+
+[TermHop 0.1.0 Mac 版（Apple Silicon）](https://github.com/calmw/termhop/raw/main/releases/TermHop_0.1.0_aarch64.dmg)
+
+安装包没有做苹果公证。如果系统拦截第一次打开，在 TermHop 上右键，选**打开**，再点一次**打开**。
+
 ## 现在能做什么
 
 - 打开软件就进入本地终端。
@@ -60,5 +66,3 @@ npm run tauri dev
 ## 参考边界
 
 界面用法参考常见的 SSH 客户端：左侧是主机库，顶部标签放终端。Termius 的程序、图标和名称不进入这个仓库。
-
-模块边界参考 [Termimus v0.10.0](https://github.com/termimus/termimus-ssh/releases/tag/v0.10.0)（MIT）。TermHop 按自己的选择实现：SSH 调用系统 OpenSSH，而不是内嵌 russh。如果某一段代码直接搬过来，会在文件头保留原许可证声明。
