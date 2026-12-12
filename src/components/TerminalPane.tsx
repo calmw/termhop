@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { decodeBase64, explain, onTermData, onTermExit, termClose, termOpenLocal, termOpenSsh, termResize, termWrite } from "../api";
+import { decodeBase64, explain, onTermData, onTermExit, termClose, termOpenLocal, termOpenSerial, termOpenSsh, termResize, termWrite } from "../api";
 import { localizeError, translate, useI18n } from "../i18n";
 import { toXtermTheme, type TermPalette } from "../themes";
 import type { SessionKind } from "../types";
@@ -10,14 +10,17 @@ type Props = {
   sessionId: string;
   kind: SessionKind;
   hostId?: string;
+  device?: string;
+  baud?: number;
   active: boolean;
   theme: TermPalette;
   fontSize: number;
+  lineHeight: number;
   fontFamily: string;
   showImage: boolean;
 };
 
-export function TerminalPane({ sessionId, kind, hostId, active, theme, fontSize, fontFamily, showImage }: Props) {
+export function TerminalPane({ sessionId, kind, hostId, device, baud, active, theme, fontSize, lineHeight, fontFamily, showImage }: Props) {
   const { locale } = useI18n();
   const localeRef = useRef(locale);
   localeRef.current = locale;
@@ -36,7 +39,7 @@ export function TerminalPane({ sessionId, kind, hostId, active, theme, fontSize,
       fontSize,
       fontWeight: theme.id === "termhop-dark" ? "500" : "400",
       fontWeightBold: "700",
-      lineHeight: 1,
+      lineHeight,
       cursorStyle: "block",
       cursorBlink: true,
       scrollback: 8000,
@@ -72,7 +75,9 @@ export function TerminalPane({ sessionId, kind, hostId, active, theme, fontSize,
       const opening =
         kind === "ssh" && hostId
           ? termOpenSsh(sessionId, hostId, cols, rows)
-          : termOpenLocal(sessionId, cols, rows);
+          : kind === "serial" && device
+            ? termOpenSerial(sessionId, device, baud || 115200)
+            : termOpenLocal(sessionId, cols, rows);
       opening.catch((error) => {
         term.write(`\r\n\x1b[31m${localizeError(localeRef.current, explain(error))}\x1b[0m\r\n`);
       });
@@ -107,6 +112,8 @@ export function TerminalPane({ sessionId, kind, hostId, active, theme, fontSize,
 
     const observer = new ResizeObserver(() => {
       if (!activeRef.current) return;
+      const box = element.getBoundingClientRect();
+      if (box.width < 48 || box.height < 32) return;
       fit.fit();
     });
     observer.observe(element);
@@ -124,7 +131,7 @@ export function TerminalPane({ sessionId, kind, hostId, active, theme, fontSize,
       termRef.current = null;
       fitRef.current = null;
     };
-  }, [sessionId, kind, hostId]);
+  }, [sessionId, kind, hostId, device, baud]);
 
   useEffect(() => {
     const term = termRef.current;
@@ -134,12 +141,12 @@ export function TerminalPane({ sessionId, kind, hostId, active, theme, fontSize,
     term.options.fontSize = fontSize;
     term.options.fontWeight = theme.id === "termhop-dark" ? "500" : "400";
     term.options.fontWeightBold = "700";
-    term.options.lineHeight = 1;
+    term.options.lineHeight = lineHeight;
     if (active) {
       fitRef.current?.fit();
       term.focus();
     }
-  }, [theme, fontSize, fontFamily, active, showImage]);
+  }, [theme, fontSize, lineHeight, fontFamily, active, showImage]);
 
   return (
     <div

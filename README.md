@@ -17,18 +17,19 @@ The longer docs under `docs/` are written in Chinese. This page is enough to bui
 ## What works now
 
 - Launch opens a local terminal.
-- Hosts use one login method at a time: username + password, or username + key. Search matches the label and `user@hostname`.
-- Remote terminals run the system `ssh` inside a PTY. A saved password is entered when the prompt appears. A key passphrase is still typed in the terminal.
-- Several tabs stay connected. Terminal tabs sit on the left. **Hosts** and **SFTP** stay pinned at the right end of that group.
+- Hosts use one login method at a time: password, private key, or the SSH agent. Search matches the label and `user@hostname`.
+- Remote terminals run the system `ssh` inside a PTY. A saved password or one-time code is entered when the prompt appears. A key passphrase is still typed in the terminal.
+- Tabs can split left/right or top/bottom, and splits can nest. Terminal tabs sit on the left. **Hosts** and **SFTP** stay pinned at the right.
 - 14 terminal themes. TermHop Dark is the default. A terminal can use a background image and an opacity slider.
-- The SFTP page browses local directories and can open an SSH tab for a host.
+- SFTP shows a local directory beside a remote one. Uploads, downloads, and editing a remote text file use their own `sftp` connection.
+- Port forwards, saved command snippets, and local serial ports are on the Hosts page. A master password encrypts saved secrets, and Touch ID can unlock that vault on macOS.
 - The window minimum is **1040×640**. Drag the empty part of the top bar to move the window. Double-click that empty area to zoom.
 
 Shortcuts: `Cmd+T` opens another local terminal. `Cmd+K` opens the new-tab page.
 
 ## Not in this version
 
-Nested splits, remote SFTP, an encrypted vault, port forwarding, snippets, serial ports, an SSH agent, two-factor prompts, biometric unlock, cloud sync, and a remote editor. See [the roadmap](docs/roadmap.md) (Chinese).
+Cloud sync. It would need a server holding hosts and secrets, so it stays out of this version. See [the roadmap](docs/roadmap.md) (Chinese).
 
 ## Stack
 
@@ -41,7 +42,7 @@ Nested splits, remote SFTP, an encrypted vault, port forwarding, snippets, seria
 | SSH | System `ssh` inside a PTY |
 | Data | SQLite at `TermHop/termhop.db` under the OS data directory |
 
-Host keys are delegated to OpenSSH `~/.ssh/known_hosts` with `StrictHostKeyChecking=accept-new`. Passwords are stored in that SQLite file in plaintext. Details are in [security](docs/security.md) (Chinese).
+Host keys are delegated to OpenSSH `~/.ssh/known_hosts` with `StrictHostKeyChecking=accept-new`. Passwords stay plaintext until you set a master password; after that they are sealed with Argon2id and AES-256-GCM. Details are in [security](docs/security.md) (Chinese).
 
 ## Docs
 

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { explain, hostsDelete, hostsSave } from "../api";
 import { localizeError, useI18n, type MessageKey } from "../i18n";
 import type { Host, HostInput } from "../types";
+import { ForwardPanel, SerialPanel, SnippetPanel, VaultPanel } from "./LibraryTools";
 
 const colors = [
   { id: "orange", value: "#ff5a1f" },
@@ -18,6 +19,7 @@ const sections = [
   { id: "snippets", label: "rail.snippets" },
   { id: "known", label: "rail.known" },
   { id: "logs", label: "rail.logs" },
+  { id: "serial", label: "rail.serial" },
 ] as const satisfies ReadonlyArray<{ id: string; label: MessageKey }>;
 
 type SectionId = (typeof sections)[number]["id"];
@@ -27,6 +29,9 @@ type Props = {
   onChanged: () => void;
   onOpenLocal: () => void;
   onConnect: (host: Host) => void;
+  onSplitConnect: (host: Host) => void;
+  onOpenSerial: (path: string, baud: number) => void;
+  onSendSnippet: (body: string) => string;
 };
 
 const emptyDraft = (groupName: string): HostInput => ({
@@ -39,9 +44,11 @@ const emptyDraft = (groupName: string): HostInput => ({
   keyPath: "",
   authMethod: "password",
   password: "",
+  forwardAgent: false,
+  totpSecret: "",
 });
 
-export function HostsView({ hosts, onChanged, onOpenLocal, onConnect }: Props) {
+export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitConnect, onOpenSerial, onSendSnippet }: Props) {
   const { locale, t } = useI18n();
   const [section, setSection] = useState<SectionId>("hosts");
   const [query, setQuery] = useState("");
@@ -126,8 +133,10 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect }: Props) {
                         groupName: selected.groupName,
                         color: selected.color,
                         keyPath: selected.keyPath,
-                        authMethod: selected.authMethod === "key" ? "key" : "password",
+                        authMethod: selected.authMethod === "agent" ? "agent" : selected.authMethod === "key" ? "key" : "password",
                         password: selected.password,
+                        forwardAgent: selected.forwardAgent,
+                        totpSecret: selected.totpSecret,
                       });
                     }}
                   >
@@ -139,6 +148,7 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect }: Props) {
                 </>
               )}
             </div>
+            <VaultPanel onChanged={onChanged} />
             <h2>{t("host.heading")}</h2>
             <div className="host-grid">
               {visible.map((host) => (
@@ -153,7 +163,7 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect }: Props) {
                   <span>
                     <strong>{host.label}</strong>
                     <em>
-                      ssh, {host.username} · {host.authMethod === "key" ? t("host.auth.key") : t("host.auth.password")}
+                      ssh, {host.username} · {host.authMethod === "agent" ? t("host.auth.agent") : host.authMethod === "key" ? t("host.auth.key") : t("host.auth.password")}
                     </em>
                   </span>
                 </button>
@@ -184,8 +194,9 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect }: Props) {
             empty={t("known.empty")}
           />
         )}
-        {section === "forward" && <Placeholder title={t("forward.title")} text={t("forward.text")} />}
-        {section === "snippets" && <Placeholder title={t("snippets.title")} text={t("snippets.text")} />}
+        {section === "forward" && <ForwardPanel hosts={hosts} />}
+        {section === "snippets" && <SnippetPanel onSend={onSendSnippet} />}
+        {section === "serial" && <SerialPanel onOpen={onOpenSerial} />}
         {section === "logs" && <Placeholder title={t("logs.title")} text={t("logs.text")} />}
       </section>
       {draft && (
@@ -245,6 +256,15 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect }: Props) {
               >
                 {t("form.keyLogin")}
               </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={draft.authMethod === "agent"}
+                className={draft.authMethod === "agent" ? "active" : ""}
+                onClick={() => setDraft({ ...draft, authMethod: "agent" })}
+              >
+                {t("form.agentLogin")}
+              </button>
             </div>
           </div>
           {draft.authMethod === "password" ? (
@@ -273,6 +293,25 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect }: Props) {
               />
             </label>
           )}
+          {draft.authMethod !== "password" && (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={draft.forwardAgent}
+                onChange={(event) => setDraft({ ...draft, forwardAgent: event.target.checked })}
+              />
+              {t("form.forwardAgent")}
+            </label>
+          )}
+          <label>
+            {t("form.totp")}
+            <input
+              value={draft.totpSecret}
+              onChange={(event) => setDraft({ ...draft, totpSecret: event.target.value })}
+              placeholder={t("form.totpPlaceholder")}
+              autoComplete="off"
+            />
+          </label>
           <div className="color-row">
             {colors.map((color) => (
               <button
@@ -287,8 +326,13 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect }: Props) {
           </div>
           {error && <p className="form-error">{error}</p>}
           <p className="form-note">
-            {draft.authMethod === "password" ? t("form.passwordNote") : t("form.keyNote")}
+            {draft.authMethod === "password" ? t("form.passwordNote") : draft.authMethod === "agent" ? t("form.agentNote") : t("form.keyNote")}
           </p>
+          {selected && (
+            <button type="button" className="ghost wide" onClick={() => onSplitConnect(selected)}>
+              {t("split.host")}
+            </button>
+          )}
           <button type="button" className="solid wide" onClick={saveDraft}>
             {t("form.save")}
           </button>
@@ -367,6 +411,7 @@ function RailIcon({ id }: { id: SectionId }) {
     snippets: "M5 3h6v10H5zM7 6h2M7 8.5h2",
     known: "M8 2.5l4.5 2v4.2c0 2.6-1.8 4.4-4.5 5.3C5.3 13.1 3.5 11.3 3.5 8.7V4.5L8 2.5z",
     logs: "M4 3h8v10H4zM6 6h4M6 8.5h4M6 11h2",
+    serial: "M3 8h10M5 5v6M8 4v8M11 6v4",
   }[id];
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

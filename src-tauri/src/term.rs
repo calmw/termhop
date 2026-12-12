@@ -7,8 +7,9 @@ use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::db::{self, Db};
+use crate::sshutil::{self, Fill};
 
-enum Cmd {
+pub(crate) enum PipeCmd {
     Data(Vec<u8>),
     Resize(u16, u16),
     Close,
@@ -16,7 +17,7 @@ enum Cmd {
 
 #[derive(Default)]
 pub struct Hub {
-    txs: Mutex<HashMap<String, std::sync::mpsc::Sender<Cmd>>>,
+    txs: Mutex<HashMap<String, std::sync::mpsc::Sender<PipeCmd>>>,
 }
 
 #[tauri::command]
@@ -33,7 +34,7 @@ pub fn term_open_local(
     if let Some(home) = dirs::home_dir() {
         cmd.cwd(home);
     }
-    open_session(&app, &hub, &id, cmd, cols, rows, None)
+    open_session(&app, &hub, &id, cmd, cols, rows, Fill { password: None, totp: None })
 }
 
 #[tauri::command]
@@ -46,48 +47,24 @@ pub fn term_open_ssh(
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    let host = {
-        let hosts = db::list_hosts(&db)?;
-        hosts
-            .into_iter()
-            .find(|host| host.id == host_id)
-            .ok_or("找不到这台主机")?
-    };
+    let host = db::host_for_connect(&db, &host_id)?;
+    sshutil::require_unlocked(&host)?;
+    let (args, fill) = sshutil::plan(&host);
     let mut cmd = CommandBuilder::new("ssh");
     cmd.arg("-tt");
     cmd.arg("-p");
     cmd.arg(host.port.to_string());
-    cmd.arg("-o");
-    cmd.arg("StrictHostKeyChecking=accept-new");
-    let password = if host.auth_method == "password" {
-        cmd.arg("-o");
-        cmd.arg("PreferredAuthentications=password,keyboard-interactive");
-        cmd.arg("-o");
-        cmd.arg("PubkeyAuthentication=no");
-        let secret = host.password.clone();
-        if secret.is_empty() { None } else { Some(secret) }
-    } else {
-        let key_path = expand_tilde(host.key_path.trim());
-        if !key_path.is_empty() {
-            cmd.arg("-i");
-            cmd.arg(&key_path);
-            cmd.arg("-o");
-            cmd.arg("IdentitiesOnly=yes");
-        }
-        cmd.arg("-o");
-        cmd.arg("PreferredAuthentications=publickey");
-        None
-    };
-    cmd.arg(format!("{}@{}", host.username, host.hostname));
+    sshutil::push_args(&mut cmd, &args);
+    cmd.arg(sshutil::destination(&host));
     cmd.env("TERM", "xterm-256color");
-    open_session(&app, &hub, &id, cmd, cols, rows, password)?;
+    open_session(&app, &hub, &id, cmd, cols, rows, fill)?;
     let _ = db::touch_connected(&db, &host_id);
     Ok(())
 }
 
 #[tauri::command]
 pub fn term_write(hub: State<Hub>, id: String, data: String) -> Result<(), String> {
-    send(&hub, &id, Cmd::Data(data.into_bytes()))
+    send(&hub, &id, PipeCmd::Data(data.into_bytes()))
 }
 
 #[tauri::command]
@@ -95,7 +72,7 @@ pub fn term_resize(hub: State<Hub>, id: String, cols: u16, rows: u16) -> Result<
     if cols < 2 || rows < 2 {
         return Ok(());
     }
-    send(&hub, &id, Cmd::Resize(cols, rows))
+    send(&hub, &id, PipeCmd::Resize(cols, rows))
 }
 
 #[tauri::command]
@@ -105,8 +82,30 @@ pub fn term_close(hub: State<Hub>, id: String) -> Result<(), String> {
         txs.remove(&id)
     };
     if let Some(tx) = tx {
-        let _ = tx.send(Cmd::Close);
+        let _ = tx.send(PipeCmd::Close);
     }
+    Ok(())
+}
+
+pub(crate) fn session_alive(hub: &Hub, id: &str) -> bool {
+    hub.txs.lock().ok().and_then(|txs| txs.get(id).map(|_| true)).unwrap_or(false)
+}
+
+pub(crate) fn open_filled(
+    app: &AppHandle,
+    hub: &Hub,
+    id: &str,
+    cmd: CommandBuilder,
+    cols: u16,
+    rows: u16,
+    fill: Fill,
+) -> Result<(), String> {
+    open_session(app, hub, id, cmd, cols, rows, fill)
+}
+
+pub(crate) fn adopt(hub: &Hub, id: &str, tx: std::sync::mpsc::Sender<PipeCmd>) -> Result<(), String> {
+    term_close_id(hub, id);
+    hub.txs.lock().map_err(|err| err.to_string())?.insert(id.to_string(), tx);
     Ok(())
 }
 
@@ -117,10 +116,10 @@ fn open_session(
     cmd: CommandBuilder,
     cols: u16,
     rows: u16,
-    password: Option<String>,
+    fill: Fill,
 ) -> Result<(), String> {
     term_close_id(hub, id);
-    let tx = spawn_pty(app.clone(), id.to_string(), cmd, cols, rows, password)?;
+    let tx = spawn_pty(app.clone(), id.to_string(), cmd, cols, rows, fill)?;
     hub.txs
         .lock()
         .map_err(|err| err.to_string())?
@@ -135,11 +134,11 @@ fn term_close_id(hub: &Hub, id: &str) {
         .ok()
         .and_then(|mut txs| txs.remove(id));
     if let Some(tx) = tx {
-        let _ = tx.send(Cmd::Close);
+        let _ = tx.send(PipeCmd::Close);
     }
 }
 
-fn send(hub: &Hub, id: &str, cmd: Cmd) -> Result<(), String> {
+fn send(hub: &Hub, id: &str, cmd: PipeCmd) -> Result<(), String> {
     let txs = hub.txs.lock().map_err(|err| err.to_string())?;
     let Some(tx) = txs.get(id) else {
         return Ok(());
@@ -153,8 +152,8 @@ fn spawn_pty(
     cmd: CommandBuilder,
     cols: u16,
     rows: u16,
-    password: Option<String>,
-) -> Result<std::sync::mpsc::Sender<Cmd>, String> {
+    fill: Fill,
+) -> Result<std::sync::mpsc::Sender<PipeCmd>, String> {
     let cols = cols.max(2);
     let rows = rows.max(2);
     let system = native_pty_system();
@@ -183,7 +182,7 @@ fn spawn_pty(
     let id_reader = id.clone();
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
-        let mut password = password;
+        let mut fill = fill;
         let mut tail = String::new();
         loop {
             match reader.read(&mut buf) {
@@ -192,14 +191,23 @@ fn spawn_pty(
                     break;
                 }
                 Ok(size) => {
-                    if password.is_some() {
+                    if fill.password.is_some() || fill.totp.is_some() {
                         tail.push_str(&String::from_utf8_lossy(&buf[..size]));
-                        if tail.len() > 160 {
-                            tail = tail.split_off(tail.len() - 160);
+                        if tail.len() > 240 {
+                            tail = tail.split_off(tail.len() - 240);
                         }
-                        if tail.to_ascii_lowercase().contains("password:") {
-                            if let Some(secret) = password.take() {
-                                let _ = prompt_tx.send(Cmd::Data(format!("{secret}\r").into_bytes()));
+                        let lower = tail.to_ascii_lowercase();
+                        if fill.password.is_some() && lower.contains("password:") {
+                            if let Some(secret) = fill.password.take() {
+                                let _ = prompt_tx.send(PipeCmd::Data(format!("{secret}\r").into_bytes()));
+                            }
+                        } else if fill.totp.is_some()
+                            && (lower.contains("verification code") || lower.contains("one-time") || lower.contains("authenticator"))
+                        {
+                            if let Some(secret) = fill.totp.take() {
+                                if let Ok(code) = crate::vault::totp_now(&secret) {
+                                    let _ = prompt_tx.send(PipeCmd::Data(format!("{code}\r").into_bytes()));
+                                }
                             }
                         }
                     }
@@ -215,13 +223,13 @@ fn spawn_pty(
         let mut child = child;
         while let Ok(cmd) = rx.recv() {
             match cmd {
-                Cmd::Data(bytes) => {
+                PipeCmd::Data(bytes) => {
                     if writer.write_all(&bytes).is_err() {
                         break;
                     }
                     let _ = writer.flush();
                 }
-                Cmd::Resize(cols, rows) => {
+                PipeCmd::Resize(cols, rows) => {
                     if cols >= 2 && rows >= 2 {
                         let _ = master.resize(PtySize {
                             rows,
@@ -231,7 +239,7 @@ fn spawn_pty(
                         });
                     }
                 }
-                Cmd::Close => {
+                PipeCmd::Close => {
                     let _ = child.kill();
                     break;
                 }
@@ -242,17 +250,3 @@ fn spawn_pty(
     Ok(tx)
 }
 
-fn expand_tilde(path: &str) -> String {
-    let Some(rest) = path.strip_prefix("~/") else {
-        if path == "~" {
-            return dirs::home_dir()
-                .map(|home| home.to_string_lossy().to_string())
-                .unwrap_or_else(|| path.to_string());
-        }
-        return path.to_string();
-    };
-    match dirs::home_dir() {
-        Some(home) => format!("{}/{rest}", home.to_string_lossy()),
-        None => path.to_string(),
-    }
-}

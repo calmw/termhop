@@ -6,11 +6,13 @@ import { themes, type TermPalette } from "../themes";
 type Props = {
   themeId: string;
   fontSize: number;
+  lineHeight: number;
   fontId: string;
   backgroundImage: string;
   backgroundOpacity: number;
   onTheme: (id: string) => void;
   onFontSize: (size: number) => void;
+  onLineHeight: (value: number) => void;
   onFontFamily: (id: string) => void;
   onBackgroundImage: (dataUrl: string) => void;
   onBackgroundOpacity: (opacity: number) => void;
@@ -20,11 +22,13 @@ type Props = {
 export function ThemeDrawer({
   themeId,
   fontSize,
+  lineHeight,
   fontId,
   backgroundImage,
   backgroundOpacity,
   onTheme,
   onFontSize,
+  onLineHeight,
   onFontFamily,
   onBackgroundImage,
   onBackgroundOpacity,
@@ -75,9 +79,6 @@ export function ThemeDrawer({
         </select>
       </label>
       <p className="font-hint">{t("font.familyHint")}</p>
-      <p className="font-preview" style={{ fontFamily: selectedFont.family }}>
-        {t("font.preview")}
-      </p>
       <div className="font-row">
         <span>{t("font.size")}</span>
         <div className="stepper">
@@ -90,6 +91,23 @@ export function ThemeDrawer({
           </button>
         </div>
       </div>
+      <div className="font-row">
+        <span>{t("font.lineHeight")}</span>
+        <div className="stepper">
+          <button type="button" onClick={() => onLineHeight(stepLineHeight(lineHeight, -0.1))} aria-label={t("font.tighter")}>
+            −
+          </button>
+          <em>{lineHeight.toFixed(1)}</em>
+          <button type="button" onClick={() => onLineHeight(stepLineHeight(lineHeight, 0.1))} aria-label={t("font.looser")}>
+            +
+          </button>
+        </div>
+      </div>
+      <p className="font-preview" style={{ fontFamily: selectedFont.family, lineHeight }}>
+        {t("font.preview")}
+        <br />
+        {t("font.preview")}
+      </p>
       <p className="theme-label">{t("bg.image")}</p>
       <div className="bg-controls">
         {backgroundImage ? (
@@ -147,6 +165,11 @@ export function ThemeDrawer({
       </ul>
     </aside>
   );
+}
+
+function stepLineHeight(current: number, delta: number) {
+  const next = Math.round((current + delta) * 10) / 10;
+  return Math.min(1.8, Math.max(1, next));
 }
 
 async function compressImage(file: File) {
