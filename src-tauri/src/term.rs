@@ -113,11 +113,12 @@ fn open_session(
     app: &AppHandle,
     hub: &Hub,
     id: &str,
-    cmd: CommandBuilder,
+    mut cmd: CommandBuilder,
     cols: u16,
     rows: u16,
     fill: Fill,
 ) -> Result<(), String> {
+    ensure_utf8_locale(&mut cmd);
     term_close_id(hub, id);
     let tx = spawn_pty(app.clone(), id.to_string(), cmd, cols, rows, fill)?;
     hub.txs
@@ -248,5 +249,117 @@ fn spawn_pty(
     });
 
     Ok(tx)
+}
+
+fn ensure_utf8_locale(cmd: &mut CommandBuilder) {
+    if effective_locale_is_utf8() {
+        return;
+    }
+    let lang = preferred_utf8_locale();
+    cmd.env("LANG", &lang);
+    cmd.env("LC_CTYPE", &lang);
+    if std::env::var("LC_ALL")
+        .ok()
+        .is_some_and(|value| !value.is_empty() && !is_utf8_locale(&value))
+    {
+        cmd.env("LC_ALL", &lang);
+    }
+}
+
+fn effective_locale_is_utf8() -> bool {
+    for key in ["LC_ALL", "LC_CTYPE", "LANG"] {
+        if let Ok(value) = std::env::var(key) {
+            if value.is_empty() {
+                continue;
+            }
+            return is_utf8_locale(&value);
+        }
+    }
+    false
+}
+
+fn is_utf8_locale(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    lower.contains("utf-8") || lower.contains("utf8")
+}
+
+fn preferred_utf8_locale() -> String {
+    static CACHED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHED
+        .get_or_init(|| {
+            let mut candidates = Vec::new();
+            if let Some(apple) = apple_locale() {
+                candidates.push(locale_with_utf8(&apple));
+            }
+            candidates.push("C.UTF-8".into());
+            candidates.push("en_US.UTF-8".into());
+            let available = available_locales();
+            candidates
+                .into_iter()
+                .find(|name| available.iter().any(|have| have == name))
+                .unwrap_or_else(|| "en_US.UTF-8".into())
+        })
+        .clone()
+}
+
+fn locale_with_utf8(raw: &str) -> String {
+    if is_utf8_locale(raw) {
+        return raw.to_string();
+    }
+    let parts: Vec<&str> = raw.split(['_', '-']).filter(|part| !part.is_empty()).collect();
+    let lang = parts.first().copied().unwrap_or("en");
+    let region = parts.iter().rev().find(|part| {
+        part.len() == 2 && part.chars().all(|ch| ch.is_ascii_alphabetic())
+    });
+    match region {
+        Some(region) => format!("{lang}_{}.UTF-8", region.to_ascii_uppercase()),
+        None => format!("{lang}.UTF-8"),
+    }
+}
+
+fn apple_locale() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let output = std::process::Command::new("defaults")
+            .args(["read", "-g", "AppleLocale"])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let locale = String::from_utf8(output.stdout).ok()?;
+        let locale = locale.trim();
+        if locale.is_empty() {
+            None
+        } else {
+            Some(locale.to_string())
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+fn available_locales() -> Vec<String> {
+    let Ok(output) = std::process::Command::new("locale").arg("-a").output() else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::locale_with_utf8;
+
+    #[test]
+    fn maps_apple_locale_to_utf8() {
+        assert_eq!(locale_with_utf8("zh_CN"), "zh_CN.UTF-8");
+        assert_eq!(locale_with_utf8("zh_Hans_CN"), "zh_CN.UTF-8");
+        assert_eq!(locale_with_utf8("en_US.UTF-8"), "en_US.UTF-8");
+    }
 }
 
