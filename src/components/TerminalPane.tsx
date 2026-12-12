@@ -51,6 +51,14 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
     term.open(element);
     termRef.current = term;
     fitRef.current = fit;
+    const viewport = element.querySelector(".xterm-viewport");
+    let hideScrollbar = 0;
+    const revealScrollbar = () => {
+      element.classList.add("is-scrolling");
+      window.clearTimeout(hideScrollbar);
+      hideScrollbar = window.setTimeout(() => element.classList.remove("is-scrolling"), 700);
+    };
+    viewport?.addEventListener("scroll", revealScrollbar, { passive: true });
 
     const writeOutput = (payload: string) => {
       term.write(decodeBase64(payload));
@@ -120,6 +128,9 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
 
     return () => {
       disposed = true;
+      viewport?.removeEventListener("scroll", revealScrollbar);
+      window.clearTimeout(hideScrollbar);
+      element.classList.remove("is-scrolling");
       onData.dispose();
       onResize.dispose();
       observer.disconnect();
@@ -152,9 +163,20 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
     <div
       className={showImage ? "term-host transparent" : "term-host"}
       ref={hostRef}
-      style={{ background: showImage ? "transparent" : theme.background, ["--scrollbar" as string]: theme.chrome }}
+      style={{ background: showImage ? "transparent" : theme.background, ["--scrollbar" as string]: scrollbarInk(theme.background) }}
     />
   );
+}
+
+function scrollbarInk(background: string) {
+  const hex = background.replace("#", "");
+  const value = Number.parseInt(hex.slice(0, 6), 16);
+  if (!Number.isFinite(value) || hex.length < 6) return "rgba(255, 255, 255, 0.72)";
+  const red = (value >> 16) & 255;
+  const green = (value >> 8) & 255;
+  const blue = value & 255;
+  const luma = (red * 299 + green * 587 + blue * 114) / 1000;
+  return luma > 160 ? "rgba(28, 32, 44, 0.55)" : "rgba(255, 255, 255, 0.72)";
 }
 
 function terminalTheme(theme: TermPalette, showImage: boolean) {
