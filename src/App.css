@@ -211,24 +211,23 @@ button { cursor: pointer; }
   background: transparent;
 }
 
-.term-scroll {
-  position: absolute;
-  top: 6px;
-  right: 4px;
-  bottom: 6px;
-  width: 4px;
-  z-index: 3;
-  pointer-events: none;
-  opacity: 0;
+.term-host .xterm-scrollable-element > .scrollbar.vertical,
+.term-host .xterm-scrollable-element > .scrollbar.vertical > .slider {
+  cursor: pointer;
 }
 
-.term-host.is-scrolling .term-scroll { opacity: 1; }
+.term-host .xterm-scrollable-element > .scrollbar.vertical > .slider {
+  width: 4px !important;
+  left: auto !important;
+  right: 2px !important;
+  border-radius: 999px;
+  contain: none !important;
+  background: var(--scrollbar, rgba(214, 220, 230, 0.34)) !important;
+}
 
-.term-scroll-thumb {
-  display: block;
-  width: 4px;
-  border-radius: 4px;
-  background: var(--scrollbar, rgba(255, 255, 255, 0.9));
+html.term-scroll-dragging,
+html.term-scroll-dragging * {
+  cursor: pointer !important;
 }
 
 .library, .sftp, .launcher {
