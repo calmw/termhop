@@ -1,4 +1,5 @@
 mod db;
+mod term;
 
 use tauri::Manager;
 
@@ -8,10 +9,16 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(db)
+        .manage(term::Hub::default())
         .invoke_handler(tauri::generate_handler![
             db::hosts_list,
             db::hosts_save,
             db::hosts_delete,
+            term::term_open_local,
+            term::term_open_ssh,
+            term::term_write,
+            term::term_resize,
+            term::term_close,
         ])
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
