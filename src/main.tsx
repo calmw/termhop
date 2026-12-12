@@ -1,6 +1,10 @@
 import ReactDOM from "react-dom/client";
+import "@xterm/xterm/css/xterm.css";
+import App from "./App";
+import { I18nProvider } from "./i18n";
 
-const root = document.getElementById("root");
-if (root) {
-  ReactDOM.createRoot(root).render(<div />);
-}
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+  <I18nProvider>
+    <App />
+  </I18nProvider>,
+);
