@@ -1,4 +1,4 @@
-name: Windows installer
+name: Installers
 
 on:
   workflow_dispatch:
@@ -14,11 +14,17 @@ on:
       - "tsconfig.json"
       - ".github/workflows/windows.yml"
 
+permissions:
+  contents: write
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   nsis:
+    if: github.actor != 'github-actions[bot]'
     runs-on: windows-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,18 +34,93 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm run tauri build -- --bundles nsis
-      - name: Publish the installer next to the Mac download
+      - name: Check the NSIS installer
         shell: bash
         run: |
           set -euo pipefail
+          shopt -s nullglob
+          setups=(src-tauri/target/release/bundle/nsis/*_x64-setup.exe)
+          if [[ ${#setups[@]} -ne 1 || ! -s "${setups[0]}" ]]; then
+            echo "expected one non-empty x64 NSIS installer" >&2
+            ls -la src-tauri/target/release/bundle/nsis >&2 || true
+            exit 1
+          fi
+      - name: Upload the Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: src-tauri/target/release/bundle/nsis/*_x64-setup.exe
+          if-no-files-found: error
+
+  dmg:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run tauri build -- --bundles dmg
+      - name: Check the DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(src-tauri/target/release/bundle/dmg/*_aarch64.dmg)
+          if [[ ${#dmgs[@]} -ne 1 || ! -s "${dmgs[0]}" ]]; then
+            echo "expected one non-empty Apple Silicon DMG" >&2
+            ls -la src-tauri/target/release/bundle/dmg >&2 || true
+            exit 1
+          fi
+      - name: Upload the Mac installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer
+          path: src-tauri/target/release/bundle/dmg/*_aarch64.dmg
+          if-no-files-found: error
+
+  publish:
+    needs: [nsis, dmg]
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: artifacts/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-installer
+          path: artifacts/macos
+      - name: Replace the installers in releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          win=$(find artifacts/windows -type f -name '*_x64-setup.exe' -print)
+          mac=$(find artifacts/macos -type f -name '*_aarch64.dmg' -print)
+          test -n "$win"
+          test -n "$mac"
+          test "$(printf '%s\n' "$win" | wc -l)" -eq 1
+          test "$(printf '%s\n' "$mac" | wc -l)" -eq 1
+          test -s "$win"
+          test -s "$mac"
           mkdir -p releases
-          setup=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe)
-          cp "$setup" releases/TermHop_0.1.0_x64-setup.exe
+          cp "$win" releases/TermHop_0.1.0_x64-setup.exe
+          cp "$mac" releases/TermHop_0.1.0_aarch64.dmg
+          test -s releases/TermHop_0.1.0_x64-setup.exe
+          test -s releases/TermHop_0.1.0_aarch64.dmg
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add releases/TermHop_0.1.0_x64-setup.exe
+          git add -- releases/TermHop_0.1.0_x64-setup.exe releases/TermHop_0.1.0_aarch64.dmg
           if git diff --cached --quiet; then
+            echo "Installers are already current."
             exit 0
           fi
-          git commit -m "Add the Windows installer."
+          git commit -m "Refresh the Mac and Windows installers. [skip ci]"
           git push
