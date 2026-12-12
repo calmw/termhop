@@ -1,0 +1,158 @@
+import { useEffect, useRef } from "react";
+import { FitAddon } from "@xterm/addon-fit";
+import { Terminal } from "@xterm/xterm";
+import { decodeBase64, explain, onTermData, onTermExit, termClose, termOpenLocal, termOpenSsh, termResize, termWrite } from "../api";
+import { localizeError, translate, useI18n } from "../i18n";
+import { toXtermTheme, type TermPalette } from "../themes";
+import type { SessionKind } from "../types";
+
+type Props = {
+  sessionId: string;
+  kind: SessionKind;
+  hostId?: string;
+  active: boolean;
+  theme: TermPalette;
+  fontSize: number;
+  fontFamily: string;
+  showImage: boolean;
+};
+
+export function TerminalPane({ sessionId, kind, hostId, active, theme, fontSize, fontFamily, showImage }: Props) {
+  const { locale } = useI18n();
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
+  const hostRef = useRef<HTMLDivElement>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+
+  useEffect(() => {
+    const element = hostRef.current;
+    if (!element) return;
+
+    const term = new Terminal({
+      fontFamily,
+      fontSize,
+      fontWeight: theme.id === "termhop-dark" ? "500" : "400",
+      fontWeightBold: "700",
+      lineHeight: 1,
+      cursorStyle: "block",
+      cursorBlink: true,
+      scrollback: 8000,
+      allowTransparency: true,
+      theme: terminalTheme(theme, showImage),
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(element);
+    termRef.current = term;
+    fitRef.current = fit;
+
+    const writeOutput = (payload: string) => {
+      term.write(decodeBase64(payload));
+    };
+    let disposed = false;
+    let unlistens: Array<() => void> = [];
+
+    const ready = Promise.all([
+      onTermData(sessionId, writeOutput),
+      onTermExit(sessionId, () => {
+        term.write(`\r\n\x1b[33m[${translate(localeRef.current, "session.ended")}]\x1b[0m\r\n`);
+      }),
+    ]).then((stops) => {
+      if (disposed) {
+        stops.forEach((stop) => stop());
+        return;
+      }
+      unlistens = stops;
+      fit.fit();
+      const cols = Math.max(term.cols, 2);
+      const rows = Math.max(term.rows, 2);
+      const opening =
+        kind === "ssh" && hostId
+          ? termOpenSsh(sessionId, hostId, cols, rows)
+          : termOpenLocal(sessionId, cols, rows);
+      opening.catch((error) => {
+        term.write(`\r\n\x1b[31m${localizeError(localeRef.current, explain(error))}\x1b[0m\r\n`);
+      });
+    });
+
+    const onData = term.onData((data) => {
+      termWrite(sessionId, data).catch(() => undefined);
+    });
+    const onResize = term.onResize(({ cols, rows }) => {
+      if (cols >= 2 && rows >= 2) {
+        termResize(sessionId, cols, rows).catch(() => undefined);
+      }
+    });
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== "keydown" || !event.metaKey) return true;
+      const key = event.key.toLowerCase();
+      if (key === "c" && term.hasSelection()) {
+        navigator.clipboard.writeText(term.getSelection()).catch(() => undefined);
+        return false;
+      }
+      if (key === "v") {
+        navigator.clipboard
+          .readText()
+          .then((text) => {
+            if (text) termWrite(sessionId, text).catch(() => undefined);
+          })
+          .catch(() => undefined);
+        return false;
+      }
+      return true;
+    });
+
+    const observer = new ResizeObserver(() => {
+      if (!activeRef.current) return;
+      fit.fit();
+    });
+    observer.observe(element);
+
+    return () => {
+      disposed = true;
+      onData.dispose();
+      onResize.dispose();
+      observer.disconnect();
+      ready.then(() => {
+        unlistens.forEach((stop) => stop());
+      });
+      termClose(sessionId).catch(() => undefined);
+      term.dispose();
+      termRef.current = null;
+      fitRef.current = null;
+    };
+  }, [sessionId, kind, hostId]);
+
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    term.options.theme = terminalTheme(theme, showImage);
+    term.options.fontFamily = fontFamily;
+    term.options.fontSize = fontSize;
+    term.options.fontWeight = theme.id === "termhop-dark" ? "500" : "400";
+    term.options.fontWeightBold = "700";
+    term.options.lineHeight = 1;
+    if (active) {
+      fitRef.current?.fit();
+      term.focus();
+    }
+  }, [theme, fontSize, fontFamily, active, showImage]);
+
+  return (
+    <div
+      className={showImage ? "term-host transparent" : "term-host"}
+      ref={hostRef}
+      style={{ background: showImage ? "transparent" : theme.background }}
+    />
+  );
+}
+
+function terminalTheme(theme: TermPalette, showImage: boolean) {
+  return {
+    ...toXtermTheme(theme),
+    background: showImage ? "#00000000" : theme.background,
+  };
+}
