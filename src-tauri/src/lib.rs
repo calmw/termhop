@@ -1,4 +1,5 @@
 mod db;
+mod files;
 mod term;
 
 use tauri::Manager;
@@ -14,6 +15,7 @@ pub fn run() {
             db::hosts_list,
             db::hosts_save,
             db::hosts_delete,
+            files::list_dir,
             term::term_open_local,
             term::term_open_ssh,
             term::term_write,
