@@ -173,7 +173,6 @@ button { cursor: pointer; }
 .split-bar { flex: 0 0 6px; background: rgba(255, 255, 255, 0.08); }
 .split.x > .split-bar { cursor: col-resize; }
 .split.y > .split-bar { cursor: row-resize; }
-.split-leaf.focused { box-shadow: inset 0 0 0 1px rgba(35, 170, 85, 0.45); }
 
 .tool-card, .tool-form, .tool-list { display: flex; flex-direction: column; gap: 8px; }
 .tool-card { margin-bottom: 16px; padding: 12px; border: 1px solid #e4e7ec; border-radius: 12px; background: #fff; }
