@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { explain, listDir, onSftpProgress, sftpCancelTransfer, sftpChmod, sftpDownload, sftpList, sftpMkdir, sftpRemove, sftpRename, sftpUpload, type TransferProgress } from "../api";
+import { explain, listDir, onSftpProgress, sftpCancelTransfer, sftpChmod, sftpDisconnect, sftpDownload, sftpList, sftpMkdir, sftpRemove, sftpRename, sftpUpload, type TransferProgress } from "../api";
 import { localizeError, useI18n } from "../i18n";
 import type { DirListing, Host, RemoteEntry, RemoteListing } from "../types";
 import { HostMark } from "./HostsView";
@@ -46,6 +46,7 @@ export function SftpView({ hosts, onConnect }: Props) {
   const [error, setError] = useState("");
   const [localBusy, setLocalBusy] = useState(true);
   const [remoteBusy, setRemoteBusy] = useState(false);
+  const [remoteSlow, setRemoteSlow] = useState(false);
   const [transfer, setTransfer] = useState<TransferProgress | null>(null);
   const [transferring, setTransferring] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -96,7 +97,7 @@ export function SftpView({ hosts, onConnect }: Props) {
     setRemoteBusy(true);
     setError("");
     try {
-      const next = await sftpList(id, path);
+      const next = await sftpList(id, path, remoteSession.current);
       if (remoteRequest.current !== request) return null;
       setHostId(id);
       setRemote(next);
@@ -119,8 +120,11 @@ export function SftpView({ hosts, onConnect }: Props) {
   }
 
   function closeHost() {
+    const id = hostId;
+    const ticket = remoteSession.current;
     remoteSession.current += 1;
     remoteRequest.current += 1;
+    if (id) void sftpDisconnect(id, ticket);
     setHostId("");
     setRemote(null);
     setRemoteNav(emptyNav);
@@ -162,6 +166,15 @@ export function SftpView({ hosts, onConnect }: Props) {
   useEffect(() => {
     void goLocal();
   }, []);
+
+  useEffect(() => {
+    if (!remoteBusy) {
+      setRemoteSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setRemoteSlow(true), 250);
+    return () => window.clearTimeout(timer);
+  }, [remoteBusy]);
 
   useEffect(() => {
     if (!menu) return;
@@ -218,7 +231,7 @@ export function SftpView({ hosts, onConnect }: Props) {
     setError("");
     setRemoteBusy(true);
     try {
-      await sftpChmod(hostId, saving.path, saving.mode);
+      await sftpChmod(hostId, saving.path, saving.mode, ticket);
       if (remoteSession.current !== ticket) return;
       await loadRemote(hostId, remote.path);
       setPerm(null);
@@ -303,7 +316,7 @@ export function SftpView({ hosts, onConnect }: Props) {
     if (!remote) return;
     const name = window.prompt(t("sftp.renamePrompt"), currentName)?.trim();
     if (!name || name === currentName || name === "." || name === ".." || name.includes("/") || name.includes("\\")) return;
-    await act(() => sftpRename(hostId, entryPath, joinRemote(parentPath(entryPath), name)));
+    await act(() => sftpRename(hostId, entryPath, joinRemote(parentPath(entryPath), name), remoteSession.current));
   }
 
   const localRows = (listing?.entries ?? [])
@@ -428,7 +441,7 @@ export function SftpView({ hosts, onConnect }: Props) {
             disabled={!remote}
             onClick={() => {
               const name = window.prompt(t("sftp.mkdir"));
-              if (name && remote) void act(() => sftpMkdir(hostId, joinRemote(remote.path, name)));
+              if (name && remote) void act(() => sftpMkdir(hostId, joinRemote(remote.path, name), remoteSession.current));
             }}
           >
             {t("sftp.mkdir")}
@@ -459,7 +472,7 @@ export function SftpView({ hosts, onConnect }: Props) {
           onBackgroundMenu={(event) => openPaneMenu("remote", event)}
           hiddenNote={remoteHiddenNote}
           emptyLabel={remoteQuery.trim() ? t("sftp.noMatch") : t("sftp.empty")}
-          busy={remoteBusy}
+          busy={remote ? remoteSlow : remoteBusy}
           loadingLabel={t("sftp.loading")}
           labels={fileLabels}
         />
@@ -578,7 +591,7 @@ export function SftpView({ hosts, onConnect }: Props) {
             </button>
           )}
           {menu.id && menu.side === "remote" && (
-            <button type="button" className="danger" onClick={() => { const id = menu.id; const kind = menu.kind; setMenu(null); void act(() => sftpRemove(hostId, id, kind)); }}>
+            <button type="button" className="danger" onClick={() => { const id = menu.id; const kind = menu.kind; setMenu(null); void act(() => sftpRemove(hostId, id, kind, remoteSession.current)); }}>
               {t("sftp.delete")}
             </button>
           )}
@@ -599,7 +612,7 @@ export function SftpView({ hosts, onConnect }: Props) {
               onClick={() => {
                 setMenu(null);
                 const name = window.prompt(t("sftp.mkdir"));
-                if (name && remote) void act(() => sftpMkdir(hostId, joinRemote(remote.path, name)));
+                if (name && remote) void act(() => sftpMkdir(hostId, joinRemote(remote.path, name), remoteSession.current));
               }}
             >
               {t("sftp.mkdir")}

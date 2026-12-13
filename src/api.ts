@@ -26,20 +26,24 @@ export function termOpenSsh(id: string, hostId: string, cols: number, rows: numb
   return invoke<void>("term_open_ssh", { id, hostId, cols, rows });
 }
 
-export function sftpList(hostId: string, path: string) {
-  return invoke<RemoteListing>("sftp_list", { hostId, path });
+export function sftpList(hostId: string, path: string, ticket: number) {
+  return invoke<RemoteListing>("sftp_list", { hostId, path, ticket });
 }
 
-export function sftpMkdir(hostId: string, path: string) {
-  return invoke<void>("sftp_mkdir", { hostId, path });
+export function sftpMkdir(hostId: string, path: string, ticket: number) {
+  return invoke<void>("sftp_mkdir", { hostId, path, ticket });
 }
 
-export function sftpRemove(hostId: string, path: string, kind: string) {
-  return invoke<void>("sftp_remove", { hostId, path, kind });
+export function sftpRemove(hostId: string, path: string, kind: string, ticket: number) {
+  return invoke<void>("sftp_remove", { hostId, path, kind, ticket });
 }
 
-export function sftpRename(hostId: string, from: string, to: string) {
-  return invoke<void>("sftp_rename", { hostId, from, to });
+export function sftpRename(hostId: string, from: string, to: string, ticket: number) {
+  return invoke<void>("sftp_rename", { hostId, from, to, ticket });
+}
+
+export function sftpDisconnect(hostId: string, ticket: number) {
+  return invoke<void>("sftp_disconnect", { hostId, ticket });
 }
 
 export type TransferProgress = {
@@ -70,8 +74,8 @@ export function onSftpProgress(handler: (progress: TransferProgress) => void): P
   return listen<TransferProgress>("sftp-progress", (event) => handler(event.payload));
 }
 
-export function sftpChmod(hostId: string, path: string, mode: string) {
-  return invoke<void>("sftp_chmod", { hostId, path, mode });
+export function sftpChmod(hostId: string, path: string, mode: string, ticket: number) {
+  return invoke<void>("sftp_chmod", { hostId, path, mode, ticket });
 }
 
 export function vaultStatus() {

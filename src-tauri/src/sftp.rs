@@ -1,6 +1,7 @@
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, PtySize};
@@ -29,36 +30,37 @@ pub struct RemoteListing {
 }
 
 #[tauri::command]
-pub fn sftp_list(db: tauri::State<Db>, host_id: String, path: String) -> Result<RemoteListing, String> {
+pub async fn sftp_list(db: tauri::State<'_, Db>, host_id: String, path: String, ticket: u64) -> Result<RemoteListing, String> {
     let host = connect_host(&db, &host_id)?;
     let remote = normalize_remote_path(&path);
-    let output = run(&host, &[format!("ls -la {}", quote(&remote))])?;
-    Ok(RemoteListing {
-        path: remote.clone(),
-        entries: parse_ls(&output, &remote),
+    let command = format!("ls -la {}", quote(&remote));
+    kept(host, ticket, command, true, move |output| {
+        let entries = parse_ls(&output, &remote);
+        Ok(RemoteListing { path: remote, entries })
     })
+    .await
 }
 
 #[tauri::command]
-pub fn sftp_mkdir(db: tauri::State<Db>, host_id: String, path: String) -> Result<(), String> {
+pub async fn sftp_mkdir(db: tauri::State<'_, Db>, host_id: String, path: String, ticket: u64) -> Result<(), String> {
     let host = connect_host(&db, &host_id)?;
-    run(&host, &[format!("mkdir {}", quote(&path))])?;
-    Ok(())
+    let command = format!("mkdir {}", quote(&path));
+    kept(host, ticket, command, false, |_| Ok(())).await
 }
 
 #[tauri::command]
-pub fn sftp_rename(db: tauri::State<Db>, host_id: String, from: String, to: String) -> Result<(), String> {
+pub async fn sftp_rename(db: tauri::State<'_, Db>, host_id: String, from: String, to: String, ticket: u64) -> Result<(), String> {
     let host = connect_host(&db, &host_id)?;
-    run(&host, &[format!("rename {} {}", quote(&from), quote(&to))])?;
-    Ok(())
+    let command = format!("rename {} {}", quote(&from), quote(&to));
+    kept(host, ticket, command, false, |_| Ok(())).await
 }
 
 #[tauri::command]
-pub fn sftp_remove(db: tauri::State<Db>, host_id: String, path: String, kind: String) -> Result<(), String> {
+pub async fn sftp_remove(db: tauri::State<'_, Db>, host_id: String, path: String, kind: String, ticket: u64) -> Result<(), String> {
     let host = connect_host(&db, &host_id)?;
-    let command = if kind == "folder" { "rmdir" } else { "rm" };
-    run(&host, &[format!("{command} {}", quote(&path))])?;
-    Ok(())
+    let verb = if kind == "folder" { "rmdir" } else { "rm" };
+    let command = format!("{verb} {}", quote(&path));
+    kept(host, ticket, command, false, |_| Ok(())).await
 }
 
 #[tauri::command]
@@ -79,13 +81,18 @@ pub async fn sftp_upload(app: AppHandle, db: tauri::State<'_, Db>, host_id: Stri
 }
 
 #[tauri::command]
-pub fn sftp_chmod(db: tauri::State<Db>, host_id: String, path: String, mode: String) -> Result<(), String> {
+pub async fn sftp_chmod(db: tauri::State<'_, Db>, host_id: String, path: String, mode: String, ticket: u64) -> Result<(), String> {
     if !is_octal_mode(&mode) {
         return Err("权限需要是 3 位或 4 位八进制，例如 644".into());
     }
     let host = connect_host(&db, &host_id)?;
-    run(&host, &[format!("chmod {mode} {}", quote(&path))])?;
-    Ok(())
+    let command = format!("chmod {mode} {}", quote(&path));
+    kept(host, ticket, command, false, |_| Ok(())).await
+}
+
+#[tauri::command]
+pub fn sftp_disconnect(host_id: String, ticket: u64) {
+    retire_session(&host_id, ticket);
 }
 
 #[tauri::command]
@@ -186,22 +193,215 @@ struct TransferEvent {
     phase: String,
 }
 
-fn run(host: &Host, commands: &[String]) -> Result<String, String> {
-    run_session(host, commands, None)
+struct Slot {
+    /// Commands that started with a smaller ticket belong to a host the user already closed.
+    retired: u64,
+    session: Option<LiveSession>,
 }
 
-fn run_session(host: &Host, commands: &[String], watch: Option<&TransferWatch<'_>>) -> Result<String, String> {
+impl Default for Slot {
+    fn default() -> Self {
+        Self { retired: 0, session: None }
+    }
+}
+
+struct LiveSession {
+    master: Box<dyn portable_pty::MasterPty + Send>,
+    child: Box<dyn portable_pty::Child + Send + Sync>,
+    writer: Box<dyn Write + Send>,
+    rx: std::sync::mpsc::Receiver<Vec<u8>>,
+    signature: String,
+    dead: bool,
+}
+
+struct SftpProc {
+    master: Option<Box<dyn portable_pty::MasterPty + Send>>,
+    child: Option<Box<dyn portable_pty::Child + Send + Sync>>,
+    writer: Option<Box<dyn Write + Send>>,
+    rx: Option<std::sync::mpsc::Receiver<Vec<u8>>>,
+    fill: sshutil::Fill,
+}
+
+static SESSIONS: LazyLock<Mutex<HashMap<String, Slot>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+async fn kept<T: Send + 'static>(
+    host: Host,
+    ticket: u64,
+    command: String,
+    retry: bool,
+    done: impl FnOnce(String) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let output = run_kept(&host, ticket, &command, retry)?;
+        done(output)
+    })
+    .await
+    .map_err(|err| format!("操作中断: {err}"))?
+}
+
+fn retire_session(host_id: &str, ticket: u64) {
+    let mut pool = SESSIONS.lock().expect("sftp sessions");
+    let slot = pool.entry(host_id.to_string()).or_default();
+    slot.retired = slot.retired.max(ticket.saturating_add(1));
+    slot.session = None;
+}
+
+fn run_kept(host: &Host, ticket: u64, command: &str, retry: bool) -> Result<String, String> {
+    let mut attempts = if retry { 2 } else { 1 };
+    let mut last = String::new();
+    while attempts > 0 {
+        attempts -= 1;
+        let mut pool = SESSIONS.lock().expect("sftp sessions");
+        let slot = pool.entry(host.id.clone()).or_default();
+        if ticket < slot.retired {
+            return Err("主机已关闭".into());
+        }
+        let reusable = slot.session.as_mut().is_some_and(|session| session.usable(host));
+        if !reusable {
+            match LiveSession::open(host) {
+                Ok(session) => slot.session = Some(session),
+                Err(err) => return Err(err),
+            }
+        }
+        let result = match slot.session.as_mut() {
+            Some(session) => session.exec(command),
+            None => Err("sftp 连接已断开".into()),
+        };
+        match result {
+            Ok(transcript) => {
+                if let Some(message) = command_failed(&transcript) {
+                    return Err(message);
+                }
+                return Ok(transcript);
+            }
+            Err(err) => {
+                slot.session = None;
+                drop(pool);
+                if attempts == 0 || !is_transport_error(&err) {
+                    return Err(err);
+                }
+                last = err;
+            }
+        }
+    }
+    Err(last)
+}
+
+fn is_transport_error(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    err == "sftp 连接已断开"
+        || err == "sftp 没有在时限内就绪"
+        || lower.contains("broken pipe")
+        || lower.contains("connection reset")
+        || lower.contains("connection closed")
+        || lower.contains("connection aborted")
+}
+
+fn host_signature(host: &Host) -> String {
+    format!(
+        "{}|{}|{}|{}|{}|{}",
+        host.hostname, host.port, host.username, host.auth_method, host.key_path, host.forward_agent
+    )
+}
+
+impl LiveSession {
+    fn open(host: &Host) -> Result<Self, String> {
+        let mut proc = start_sftp(host, false, true)?;
+        let mut transcript = String::new();
+        wait_prompt(
+            proc.rx.as_ref().expect("sftp reader"),
+            proc.writer.as_mut().expect("sftp writer"),
+            &mut transcript,
+            &proc.fill,
+            Duration::from_secs(60),
+            false,
+        )?;
+        drain_pending(proc.rx.as_ref().expect("sftp reader"));
+        Ok(Self {
+            master: proc.master.take().expect("sftp pty"),
+            child: proc.child.take().expect("sftp process"),
+            writer: proc.writer.take().expect("sftp writer"),
+            rx: proc.rx.take().expect("sftp reader"),
+            signature: host_signature(host),
+            dead: false,
+        })
+    }
+
+    fn usable(&mut self, host: &Host) -> bool {
+        if self.dead || self.signature != host_signature(host) {
+            return false;
+        }
+        match self.child.try_wait() {
+            Ok(None) => true,
+            _ => {
+                self.dead = true;
+                false
+            }
+        }
+    }
+
+    fn exec(&mut self, command: &str) -> Result<String, String> {
+        if self.dead {
+            return Err("sftp 连接已断开".into());
+        }
+        let mut transcript = String::new();
+        self.writer
+            .write_all(format!("{command}\r").as_bytes())
+            .map_err(|_| "sftp 连接已断开".to_string())?;
+        self.writer.flush().map_err(|_| "sftp 连接已断开".to_string())?;
+        match wait_prompt(
+            &self.rx,
+            &mut self.writer,
+            &mut transcript,
+            &Fill { password: None, totp: None },
+            Duration::from_secs(60),
+            false,
+        ) {
+            Ok(text) => {
+                drain_pending(&self.rx);
+                Ok(text)
+            }
+            Err(err) => {
+                self.dead = true;
+                Err(err)
+            }
+        }
+    }
+}
+
+impl Drop for LiveSession {
+    fn drop(&mut self) {
+        let _ = &self.master;
+        let _ = self.child.kill();
+    }
+}
+
+impl Drop for SftpProc {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+        }
+    }
+}
+
+fn start_sftp(host: &Host, wide: bool, keepalive: bool) -> Result<SftpProc, String> {
     let (args, fill) = sshutil::plan(host);
     let mut cmd = CommandBuilder::new("sftp");
     cmd.arg("-P");
     cmd.arg(host.port.to_string());
     // One SFTP stream already pipelines reads. A larger window keeps that pipe
     // full on a slow link; splitting one file across connections does not.
-    if watch.is_some() {
+    if wide {
         cmd.arg("-B");
         cmd.arg("65536");
         cmd.arg("-R");
         cmd.arg("128");
+    }
+    if keepalive {
+        cmd.arg("-o");
+        cmd.arg("ServerAliveInterval=15");
+        cmd.arg("-o");
+        cmd.arg("ServerAliveCountMax=3");
     }
     sshutil::push_args(&mut cmd, &args);
     cmd.arg(sshutil::destination(host));
@@ -209,21 +409,10 @@ fn run_session(host: &Host, commands: &[String], watch: Option<&TransferWatch<'_
     let pair = system
         .openpty(PtySize { rows: 24, cols: 120, pixel_width: 0, pixel_height: 0 })
         .map_err(|err| err.to_string())?;
-    let mut child = pair.slave.spawn_command(cmd).map_err(|err| format!("无法启动 sftp: {err}"))?;
+    let child = pair.slave.spawn_command(cmd).map_err(|err| format!("无法启动 sftp: {err}"))?;
     drop(pair.slave);
-    let _transfer_guard = if watch.is_some() {
-        TRANSFER_STOP.store(false, Ordering::SeqCst);
-        if begin_transfer(child.as_ref(), child.process_id()) {
-            let _ = child.kill();
-            end_transfer();
-            return Err("传输已取消".into());
-        }
-        Some(TransferGuard)
-    } else {
-        None
-    };
     let mut reader = pair.master.try_clone_reader().map_err(|err| err.to_string())?;
-    let mut writer = pair.master.take_writer().map_err(|err| err.to_string())?;
+    let writer = pair.master.take_writer().map_err(|err| err.to_string())?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut buf = [0u8; 4096];
@@ -238,11 +427,36 @@ fn run_session(host: &Host, commands: &[String], watch: Option<&TransferWatch<'_
             }
         }
     });
+    Ok(SftpProc {
+        master: Some(pair.master),
+        child: Some(child),
+        writer: Some(writer),
+        rx: Some(rx),
+        fill,
+    })
+}
+
+fn run_session(host: &Host, commands: &[String], watch: Option<&TransferWatch<'_>>) -> Result<String, String> {
+    let mut proc = start_sftp(host, watch.is_some(), false)?;
+    let _transfer_guard = if watch.is_some() {
+        TRANSFER_STOP.store(false, Ordering::SeqCst);
+        let child = proc.child.as_ref().expect("sftp process");
+        if begin_transfer(child.as_ref(), child.process_id()) {
+            let _ = proc.child.as_mut().expect("sftp process").kill();
+            end_transfer();
+            return Err("传输已取消".into());
+        }
+        Some(TransferGuard)
+    } else {
+        None
+    };
+    let rx = proc.rx.as_ref().expect("sftp reader");
+    let writer = proc.writer.as_mut().expect("sftp writer");
     let mut transcript = String::new();
-    wait_prompt(&rx, &mut writer, &mut transcript, &fill, Duration::from_secs(60), watch.is_some())?;
+    wait_prompt(rx, writer, &mut transcript, &proc.fill, Duration::from_secs(60), watch.is_some())?;
     // The login prompt can still be queued after we matched it. A transfer would
     // otherwise treat that leftover "sftp>" as "command finished" and kill the download.
-    drain_pending(&rx);
+    drain_pending(rx);
     let mut last = String::new();
     for command in commands {
         transcript.clear();
@@ -252,13 +466,12 @@ fn run_session(host: &Host, commands: &[String], watch: Option<&TransferWatch<'_
         writer.write_all(format!("{command}\r").as_bytes()).map_err(|err| err.to_string())?;
         writer.flush().map_err(|err| err.to_string())?;
         last = if let Some(watch) = watch {
-            wait_transfer(&rx, &mut writer, &mut transcript, watch)?
+            wait_transfer(rx, writer, &mut transcript, watch)?
         } else {
-            wait_prompt(&rx, &mut writer, &mut transcript, &Fill { password: None, totp: None }, Duration::from_secs(60), false)?
+            wait_prompt(rx, writer, &mut transcript, &Fill { password: None, totp: None }, Duration::from_secs(60), false)?
         };
     }
     let _ = writer.write_all(b"bye\r");
-    let _ = child.kill();
     if watch.is_none() && (last.to_ascii_lowercase().contains("no such file") || last.to_ascii_lowercase().contains("failure") || last.to_ascii_lowercase().contains("permission denied")) {
         return Err(last.lines().find(|line| !line.trim().is_empty()).unwrap_or("sftp 失败").trim().to_string());
     }
