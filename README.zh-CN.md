@@ -8,13 +8,13 @@ TermHop 是一个本机优先的 SSH 客户端。主机和终端会话都留在�
 
 ## 下载
 
-[TermHop 0.1.0 Mac 版（Apple Silicon）](https://github.com/calmw/termhop/raw/main/releases/TermHop_0.1.0_aarch64.dmg)
+[TermHop 0.1.0 Mac 版（Apple Silicon）](https://github.com/calmw/termhop/releases/download/v0.1.0/TermHop_0.1.0_aarch64.dmg)
 
-[TermHop 0.1.0 Windows 版（64 位）](https://github.com/calmw/termhop/raw/main/releases/TermHop_0.1.0_x64-setup.exe)
+[TermHop 0.1.0 Windows 版（64 位）](https://github.com/calmw/termhop/releases/download/v0.1.0/TermHop_0.1.0_x64-setup.exe)
 
 Mac 安装包没有做苹果公证。如果系统拦截第一次打开，在 TermHop 上右键，选**打开**，再点一次**打开**。Windows 安装包没有签名。如果 SmartScreen 拦截，选**更多信息**，再点**仍要运行**。
 
-Windows 安装包必须在 Windows 上打。推送到 `main` 后，GitHub 会自动打好并更新上面的 Windows 下载。本地打包命令见 [开发文档](docs/development.md#本地打包)。
+推送到 `main` 后，GitHub 会打好 Mac 和 Windows 安装包，并替换 [v0.1.0 Release](https://github.com/calmw/termhop/releases/tag/v0.1.0) 上的这两个文件。本地打包命令见 [开发文档](docs/development.md#本地打包)。
 
 ## 现在能做什么
 

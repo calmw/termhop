@@ -87,9 +87,6 @@ jobs:
     if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
       - uses: actions/download-artifact@v4
         with:
           name: windows-installer
@@ -98,7 +95,9 @@ jobs:
         with:
           name: macos-installer
           path: artifacts/macos
-      - name: Replace the installers in releases
+      - name: Publish the installers to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -110,17 +109,16 @@ jobs:
           test "$(printf '%s\n' "$mac" | wc -l)" -eq 1
           test -s "$win"
           test -s "$mac"
-          mkdir -p releases
-          cp "$win" releases/TermHop_0.1.0_x64-setup.exe
-          cp "$mac" releases/TermHop_0.1.0_aarch64.dmg
-          test -s releases/TermHop_0.1.0_x64-setup.exe
-          test -s releases/TermHop_0.1.0_aarch64.dmg
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- releases/TermHop_0.1.0_x64-setup.exe releases/TermHop_0.1.0_aarch64.dmg
-          if git diff --cached --quiet; then
-            echo "Installers are already current."
-            exit 0
+          cp "$win" TermHop_0.1.0_x64-setup.exe
+          cp "$mac" TermHop_0.1.0_aarch64.dmg
+          tag=v0.1.0
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" --clobber TermHop_0.1.0_x64-setup.exe TermHop_0.1.0_aarch64.dmg
+          else
+            gh release create "$tag" \
+              --target "${GITHUB_SHA}" \
+              --title "TermHop 0.1.0" \
+              --notes "Desktop installers for TermHop 0.1.0. Each build from main replaces these two files." \
+              TermHop_0.1.0_x64-setup.exe \
+              TermHop_0.1.0_aarch64.dmg
           fi
-          git commit -m "Refresh the Mac and Windows installers. [skip ci]"
-          git push

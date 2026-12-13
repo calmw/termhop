@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Installers are published as GitHub Release assets.
+releases/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

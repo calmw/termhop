@@ -8,13 +8,13 @@ Version **0.1.0**. The desktop shell is **Tauri 2**. The interface is English by
 
 ## Download
 
-[TermHop 0.1.0 for Mac (Apple Silicon)](https://github.com/calmw/termhop/raw/main/releases/TermHop_0.1.0_aarch64.dmg)
+[TermHop 0.1.0 for Mac (Apple Silicon)](https://github.com/calmw/termhop/releases/download/v0.1.0/TermHop_0.1.0_aarch64.dmg)
 
-[TermHop 0.1.0 for Windows (64-bit)](https://github.com/calmw/termhop/raw/main/releases/TermHop_0.1.0_x64-setup.exe)
+[TermHop 0.1.0 for Windows (64-bit)](https://github.com/calmw/termhop/releases/download/v0.1.0/TermHop_0.1.0_x64-setup.exe)
 
 The Mac build is not notarized. If macOS blocks the first launch, right-click TermHop, choose **Open**, then **Open** again. The Windows installer is not signed. If SmartScreen warns, choose **More info**, then **Run anyway**.
 
-A Windows installer has to be built on Windows. Pushing to `main` runs that build and updates the Windows download above. Local package commands are in the [development doc](docs/development.md#本地打包).
+Pushing to `main` builds both installers and replaces the files on the [v0.1.0 release](https://github.com/calmw/termhop/releases/tag/v0.1.0). Local package commands are in the [development doc](docs/development.md#本地打包).
 
 The longer docs under `docs/` are written in Chinese. This page is enough to build and run the app.
 
