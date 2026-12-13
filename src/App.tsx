@@ -177,6 +177,7 @@ export default function App() {
 
   const closeTab = useCallback((id: string) => {
     setTabs((current) => {
+      if (current.find((tab) => tab.kind === "local")?.id === id) return current;
       const next = current.filter((tab) => tab.id !== id);
       setActiveId((active) => {
         if (active !== id) return active;
@@ -240,12 +241,12 @@ export default function App() {
   const displayTabs = tabs.map((tab) => {
     if (tab.kind === "local") {
       localOrdinal += 1;
-      return { ...tab, title: localOrdinal === 1 ? t("tab.local") : t("tab.localN", { n: localOrdinal }) };
+      return { ...tab, title: localOrdinal === 1 ? t("tab.local") : t("tab.localN", { n: localOrdinal }), closable: localOrdinal !== 1 };
     }
-    if (tab.kind === "vaults") return { ...tab, title: t("tab.hosts") };
-    if (tab.kind === "sftp") return { ...tab, title: t("tab.sftp") };
-    if (tab.kind === "launcher") return { ...tab, title: t("tab.new") };
-    return tab;
+    if (tab.kind === "vaults") return { ...tab, title: t("tab.hosts"), closable: false };
+    if (tab.kind === "sftp") return { ...tab, title: t("tab.sftp"), closable: false };
+    if (tab.kind === "launcher") return { ...tab, title: t("tab.new"), closable: true };
+    return { ...tab, closable: true };
   });
   const active = displayTabs.find((tab) => tab.id === activeId) ?? displayTabs[0];
   const onTerminal = active.kind === "local" || active.kind === "ssh";
@@ -282,7 +283,7 @@ export default function App() {
           >
             <TabIcon kind={tab.kind} />
             <span>{tab.title}</span>
-            {tab.kind !== "vaults" && tab.kind !== "sftp" && (
+            {tab.closable && (
               <i
                 className="tab-close"
                 role="button"
