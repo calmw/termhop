@@ -148,6 +148,7 @@ const en = {
   "sftp.empty": "This folder is empty",
   "sftp.uploading": "Uploading",
   "sftp.downloading": "Downloading",
+  "sftp.cancelTransfer": "Cancel",
   "sftp.transferConnecting": "Connecting",
   "sftp.transferStalled": "Stalled",
   "sftp.transferEta": "{eta} left",
@@ -217,6 +218,7 @@ const en = {
   "error.transferStalled": "The transfer stalled and was stopped.",
   "error.transferTimeout": "The transfer timed out.",
   "error.transferDropped": "SFTP disconnected during the transfer.",
+  "error.transferCancelled": "The transfer was cancelled.",
   "error.readLocal": "Could not read the local file: {detail}",
 } as const;
 
@@ -368,6 +370,7 @@ const zhCN: { [K in MessageKey]: string } = {
   "sftp.empty": "这个文件夹是空的",
   "sftp.uploading": "正在上传",
   "sftp.downloading": "正在下载",
+  "sftp.cancelTransfer": "取消",
   "sftp.transferConnecting": "正在连接",
   "sftp.transferStalled": "速度停滞",
   "sftp.transferEta": "剩余 {eta}",
@@ -437,6 +440,7 @@ const zhCN: { [K in MessageKey]: string } = {
   "error.transferStalled": "传输停滞，已停止。",
   "error.transferTimeout": "传输超时。",
   "error.transferDropped": "传输过程中 SFTP 断开了。",
+  "error.transferCancelled": "传输已取消。",
   "error.readLocal": "无法读取本地文件：{detail}",
 };
 
@@ -480,6 +484,7 @@ const exactErrors: Record<string, MessageKey> = {
   "传输停滞，已停止": "error.transferStalled",
   "传输超时": "error.transferTimeout",
   "sftp 在传输过程中断开了": "error.transferDropped",
+  "传输已取消": "error.transferCancelled",
 };
 
 const prefixErrors: Array<[string, MessageKey]> = [

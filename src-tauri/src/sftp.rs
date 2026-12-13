@@ -1,7 +1,9 @@
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, PtySize};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -97,6 +99,50 @@ pub async fn sftp_download(app: AppHandle, db: tauri::State<'_, Db>, host_id: St
         .map_err(|err| format!("传输任务中断: {err}"))?
 }
 
+struct TransferStop {
+    killer: Box<dyn ChildKiller + Send + Sync>,
+    pid: Option<u32>,
+}
+
+static TRANSFER_STOP: AtomicBool = AtomicBool::new(false);
+static TRANSFER_KILLER: Mutex<Option<TransferStop>> = Mutex::new(None);
+
+fn begin_transfer(child: &dyn ChildKiller, pid: Option<u32>) -> bool {
+    let mut slot = TRANSFER_KILLER.lock().expect("transfer killer");
+    *slot = Some(TransferStop { killer: child.clone_killer(), pid });
+    let stop = TRANSFER_STOP.load(Ordering::SeqCst);
+    if stop {
+        halt(slot.as_mut());
+    }
+    stop
+}
+
+fn end_transfer() {
+    TRANSFER_STOP.store(false, Ordering::SeqCst);
+    *TRANSFER_KILLER.lock().expect("transfer killer") = None;
+}
+
+fn transfer_stopped() -> bool {
+    TRANSFER_STOP.load(Ordering::SeqCst)
+}
+
+fn halt(slot: Option<&mut TransferStop>) {
+    let Some(stop) = slot else { return };
+    let _ = stop.killer.kill();
+    #[cfg(unix)]
+    if let Some(pid) = stop.pid {
+        let _ = std::process::Command::new("/bin/kill").args(["-9", &pid.to_string()]).output();
+    }
+}
+
+#[tauri::command]
+pub fn sftp_cancel_transfer() {
+    TRANSFER_STOP.store(true, Ordering::SeqCst);
+    if let Ok(mut slot) = TRANSFER_KILLER.lock() {
+        halt(slot.as_mut());
+    }
+}
+
 fn connect_host(db: &Db, host_id: &str) -> Result<Host, String> {
     let host = db::host_for_connect(db, host_id)?;
     sshutil::require_unlocked(&host)?;
@@ -165,6 +211,17 @@ fn run_session(host: &Host, commands: &[String], watch: Option<&TransferWatch<'_
         .map_err(|err| err.to_string())?;
     let mut child = pair.slave.spawn_command(cmd).map_err(|err| format!("无法启动 sftp: {err}"))?;
     drop(pair.slave);
+    let _transfer_guard = if watch.is_some() {
+        TRANSFER_STOP.store(false, Ordering::SeqCst);
+        if begin_transfer(child.as_ref(), child.process_id()) {
+            let _ = child.kill();
+            end_transfer();
+            return Err("传输已取消".into());
+        }
+        Some(TransferGuard)
+    } else {
+        None
+    };
     let mut reader = pair.master.try_clone_reader().map_err(|err| err.to_string())?;
     let mut writer = pair.master.take_writer().map_err(|err| err.to_string())?;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -182,7 +239,7 @@ fn run_session(host: &Host, commands: &[String], watch: Option<&TransferWatch<'_
         }
     });
     let mut transcript = String::new();
-    wait_prompt(&rx, &mut writer, &mut transcript, &fill, Duration::from_secs(60))?;
+    wait_prompt(&rx, &mut writer, &mut transcript, &fill, Duration::from_secs(60), watch.is_some())?;
     // The login prompt can still be queued after we matched it. A transfer would
     // otherwise treat that leftover "sftp>" as "command finished" and kill the download.
     drain_pending(&rx);
@@ -197,7 +254,7 @@ fn run_session(host: &Host, commands: &[String], watch: Option<&TransferWatch<'_
         last = if let Some(watch) = watch {
             wait_transfer(&rx, &mut writer, &mut transcript, watch)?
         } else {
-            wait_prompt(&rx, &mut writer, &mut transcript, &Fill { password: None, totp: None }, Duration::from_secs(60))?
+            wait_prompt(&rx, &mut writer, &mut transcript, &Fill { password: None, totp: None }, Duration::from_secs(60), false)?
         };
     }
     let _ = writer.write_all(b"bye\r");
@@ -208,17 +265,29 @@ fn run_session(host: &Host, commands: &[String], watch: Option<&TransferWatch<'_
     Ok(last)
 }
 
+struct TransferGuard;
+
+impl Drop for TransferGuard {
+    fn drop(&mut self) {
+        end_transfer();
+    }
+}
+
 fn wait_prompt(
     rx: &std::sync::mpsc::Receiver<Vec<u8>>,
     writer: &mut impl Write,
     transcript: &mut String,
     fill: &sshutil::Fill,
     timeout: Duration,
+    cancellable: bool,
 ) -> Result<String, String> {
     let start = Instant::now();
     let mut password_sent = false;
     let mut totp_sent = false;
     while start.elapsed() < timeout {
+        if cancellable && transfer_stopped() {
+            return Err("传输已取消".into());
+        }
         match rx.recv_timeout(Duration::from_millis(200)) {
             Ok(chunk) => {
                 transcript.push_str(&String::from_utf8_lossy(&chunk));
@@ -247,8 +316,16 @@ fn wait_prompt(
                 }
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                if cancellable && transfer_stopped() {
+                    return Err("传输已取消".into());
+                }
+                break;
+            }
         }
+    }
+    if cancellable && transfer_stopped() {
+        return Err("传输已取消".into());
     }
     Err(ready_error(transcript, fill))
 }
@@ -317,6 +394,9 @@ fn wait_transfer(
     let stall = Duration::from_secs(120);
     let mut answered = 0usize;
     while started.elapsed() < overall {
+        if transfer_stopped() {
+            return Err("传输已取消".into());
+        }
         match rx.recv_timeout(Duration::from_millis(200)) {
             Ok(chunk) => {
                 transcript.push_str(&String::from_utf8_lossy(&chunk));
@@ -364,8 +444,16 @@ fn wait_transfer(
                     return Err("传输停滞，已停止".into());
                 }
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                if transfer_stopped() {
+                    return Err("传输已取消".into());
+                }
+                break;
+            }
         }
+    }
+    if transfer_stopped() {
+        return Err("传输已取消".into());
     }
     if started.elapsed() >= overall {
         return Err("传输超时".into());

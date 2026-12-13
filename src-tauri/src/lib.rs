@@ -35,6 +35,7 @@ pub fn run() {
             sftp::sftp_remove,
             sftp::sftp_upload,
             sftp::sftp_download,
+            sftp::sftp_cancel_transfer,
             sftp::sftp_chmod,
             term::term_open_local,
             term::term_open_ssh,

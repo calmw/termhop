@@ -824,6 +824,7 @@ html.term-scroll-dragging * {
   color: #667085;
   font-variant-numeric: tabular-nums;
 }
+.transfer-cancel { flex: none; height: 28px; padding: 0 10px; }
 .transfer-track {
   height: 6px;
   border-radius: 99px;

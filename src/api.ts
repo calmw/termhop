@@ -62,6 +62,10 @@ export function sftpDownload(hostId: string, remotePath: string, localDir: strin
   return invoke<void>("sftp_download", { hostId, remotePath, localDir, kind });
 }
 
+export function sftpCancelTransfer() {
+  return invoke<void>("sftp_cancel_transfer");
+}
+
 export function onSftpProgress(handler: (progress: TransferProgress) => void): Promise<UnlistenFn> {
   return listen<TransferProgress>("sftp-progress", (event) => handler(event.payload));
 }

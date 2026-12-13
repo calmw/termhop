@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { explain, listDir, onSftpProgress, sftpChmod, sftpDownload, sftpList, sftpMkdir, sftpRemove, sftpRename, sftpUpload, type TransferProgress } from "../api";
+import { explain, listDir, onSftpProgress, sftpCancelTransfer, sftpChmod, sftpDownload, sftpList, sftpMkdir, sftpRemove, sftpRename, sftpUpload, type TransferProgress } from "../api";
 import { localizeError, useI18n } from "../i18n";
 import type { DirListing, Host, RemoteEntry, RemoteListing } from "../types";
 import { HostMark } from "./HostsView";
@@ -264,7 +264,15 @@ export function SftpView({ hosts, onConnect }: Props) {
       if (activeHost && remotePath) await loadRemote(activeHost, remotePath);
       if (localPath) await loadLocal(localPath);
     } catch (cause) {
-      setError(localizeError(locale, explain(cause)));
+      const message = explain(cause);
+      if (message === "传输已取消") {
+        if (remoteSession.current === ticket) {
+          if (activeHost && remotePath) await loadRemote(activeHost, remotePath);
+          if (localPath) await loadLocal(localPath);
+        }
+      } else {
+        setError(localizeError(locale, message));
+      }
     } finally {
       unlisten();
       setTransfer(null);
@@ -621,6 +629,9 @@ export function SftpView({ hosts, onConnect }: Props) {
             <strong>{transfer.direction === "upload" ? t("sftp.uploading") : t("sftp.downloading")}</strong>
             <span className="name">{transfer.name}</span>
             <span className="stats">{transferStats(transfer, t)}</span>
+            <button type="button" className="ghost transfer-cancel" onClick={() => void sftpCancelTransfer()}>
+              {t("sftp.cancelTransfer")}
+            </button>
           </div>
           <div className={transfer.phase === "connecting" ? "transfer-track connecting" : "transfer-track"}>
             <i style={transfer.phase === "connecting" ? undefined : { width: `${Math.min(100, Math.max(0, transfer.percent))}%` }} />
