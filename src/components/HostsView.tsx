@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { explain, hostsDelete, hostsSave } from "../api";
 import { localizeError, useI18n, type MessageKey } from "../i18n";
+import { useNotice } from "../toast";
 import type { Host, HostInput } from "../types";
 import { ForwardPanel, SnippetPanel, VaultPanel } from "./LibraryTools";
 
@@ -48,12 +49,12 @@ const emptyDraft = (groupName: string): HostInput => ({
 
 export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitConnect, onSendSnippet }: Props) {
   const { locale, t } = useI18n();
+  const setError = useNotice();
   const [section, setSection] = useState<SectionId>("hosts");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<HostInput | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
   const [menu, setMenu] = useState<{ hostId: string; x: number; y: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -259,7 +260,6 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitCon
               </div>
             </div>
             <VaultPanel onChanged={onChanged} />
-            {error && !draft && <p className="form-error">{error}</p>}
             <div className="host-grid">
               {visible.map((host) => (
                 <button
@@ -442,7 +442,6 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitCon
               />
             ))}
           </div>
-          {error && <p className="form-error">{error}</p>}
           <p className="form-note">
             {draft.authMethod === "password" ? t("form.passwordNote") : draft.authMethod === "agent" ? t("form.agentNote") : t("form.keyNote")}
           </p>

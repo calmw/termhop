@@ -24,7 +24,13 @@ pub struct DirEntry {
 }
 
 #[tauri::command]
-pub fn list_dir(path: Option<String>) -> Result<DirListing, String> {
+pub async fn list_dir(path: Option<String>) -> Result<DirListing, String> {
+    tauri::async_runtime::spawn_blocking(move || read_dir_listing(path))
+        .await
+        .map_err(|err| format!("无法读取目录: {err}"))?
+}
+
+fn read_dir_listing(path: Option<String>) -> Result<DirListing, String> {
     let current = match path.filter(|value| !value.trim().is_empty()) {
         Some(value) => expand_tilde(value.trim()),
         None => home_dir()?,
@@ -45,8 +51,9 @@ pub fn list_dir(path: Option<String>) -> Result<DirListing, String> {
             Ok(file_type) => file_type,
             Err(_) => continue,
         };
-        let meta = item.metadata().ok();
-        let is_dir = file_type.is_dir();
+        // 跟随符号链接，指向文件夹的链接才能双击进入。
+        let meta = fs::metadata(item.path()).ok().or_else(|| item.metadata().ok());
+        let is_dir = meta.as_ref().map(|meta| meta.is_dir()).unwrap_or_else(|| file_type.is_dir());
         let modified = meta
             .as_ref()
             .and_then(|meta| meta.modified().ok())

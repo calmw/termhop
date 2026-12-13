@@ -58,12 +58,26 @@ export type TransferProgress = {
   phase: "connecting" | "transfer";
 };
 
-export function sftpUpload(hostId: string, localPath: string, remoteDir: string) {
-  return invoke<void>("sftp_upload", { hostId, localPath, remoteDir });
+export function sftpUpload(hostId: string, localPath: string, remoteDir: string, ticket: number) {
+  return invoke<void>("sftp_upload", { hostId, localPath, remoteDir, ticket });
 }
 
-export function sftpDownload(hostId: string, remotePath: string, localDir: string, kind: string) {
-  return invoke<void>("sftp_download", { hostId, remotePath, localDir, kind });
+export function sftpDownload(hostId: string, remotePath: string, localDir: string, kind: string, ticket: number) {
+  return invoke<void>("sftp_download", { hostId, remotePath, localDir, kind, ticket });
+}
+
+export type TransferConflict = {
+  name: string;
+  path: string;
+  folder: boolean;
+};
+
+export function sftpResolveConflict(choice: "overwrite" | "skip" | "overwriteAll" | "skipAll" | "cancel") {
+  return invoke<void>("sftp_resolve_conflict", { choice });
+}
+
+export function onSftpConflict(handler: (conflict: TransferConflict) => void): Promise<UnlistenFn> {
+  return listen<TransferConflict>("sftp-conflict", (event) => handler(event.payload));
 }
 
 export function sftpCancelTransfer() {

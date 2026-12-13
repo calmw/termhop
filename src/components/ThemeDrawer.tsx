@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { availableTerminalFonts, findTerminalFont } from "../fonts";
 import { useI18n, type Locale } from "../i18n";
+import { useNotice } from "../toast";
 import { themes, type TermPalette } from "../themes";
 
 type Props = {
@@ -35,7 +35,7 @@ export function ThemeDrawer({
   onClose,
 }: Props) {
   const { locale, setLocale, t } = useI18n();
-  const [imageError, setImageError] = useState("");
+  const setImageError = useNotice();
   const fonts = availableTerminalFonts();
   const selectedFont = findTerminalFont(fontId);
 
@@ -148,7 +148,6 @@ export function ThemeDrawer({
           onChange={(event) => onBackgroundOpacity(Number(event.target.value))}
         />
       </label>
-      {imageError && <p className="bg-error">{imageError}</p>}
       <p className="theme-label">{t("theme.label")}</p>
       <ul className="theme-list">
         {themes.map((theme) => (

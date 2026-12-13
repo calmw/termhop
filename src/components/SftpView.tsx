@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { explain, listDir, onSftpProgress, sftpCancelTransfer, sftpChmod, sftpDisconnect, sftpDownload, sftpList, sftpMkdir, sftpRemove, sftpRename, sftpUpload, type TransferProgress } from "../api";
+import { explain, listDir, onSftpConflict, onSftpProgress, sftpCancelTransfer, sftpChmod, sftpDisconnect, sftpDownload, sftpList, sftpMkdir, sftpRemove, sftpRename, sftpResolveConflict, sftpUpload, type TransferConflict, type TransferProgress } from "../api";
 import { localizeError, useI18n } from "../i18n";
+import { useNotice } from "../toast";
 import type { DirListing, Host, RemoteEntry, RemoteListing } from "../types";
 import { HostMark } from "./HostsView";
 
@@ -30,6 +31,7 @@ function pushNav(nav: Nav, path: string): Nav {
 
 export function SftpView({ hosts, onConnect }: Props) {
   const { locale, t } = useI18n();
+  const setError = useNotice();
   const [listing, setListing] = useState<DirListing | null>(null);
   const [remote, setRemote] = useState<RemoteListing | null>(null);
   const [hostId, setHostId] = useState<string>("");
@@ -39,22 +41,33 @@ export function SftpView({ hosts, onConnect }: Props) {
   const [remoteNav, setRemoteNav] = useState<Nav>(emptyNav);
   const [localQuery, setLocalQuery] = useState("");
   const [remoteQuery, setRemoteQuery] = useState("");
-  const [showLocalDots, setShowLocalDots] = useState(true);
-  const [showRemoteDots, setShowRemoteDots] = useState(true);
+  const [showLocalDots, setShowLocalDots] = useState(false);
+  const [showRemoteDots, setShowRemoteDots] = useState(false);
   const [menu, setMenu] = useState<FileMenu | null>(null);
   const [perm, setPerm] = useState<PermState | null>(null);
-  const [error, setError] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string; kind: string } | null>(null);
+  const [nameAsk, setNameAsk] = useState<{ mode: "rename" | "mkdir"; path: string; value: string } | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
   const [localBusy, setLocalBusy] = useState(true);
   const [remoteBusy, setRemoteBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState<"sftp.loading" | "sftp.deleting" | "sftp.working" | "sftp.saving">("sftp.loading");
   const [remoteSlow, setRemoteSlow] = useState(false);
   const [transfer, setTransfer] = useState<TransferProgress | null>(null);
   const [transferring, setTransferring] = useState(false);
+  const [conflict, setConflict] = useState<TransferConflict | null>(null);
   const [picking, setPicking] = useState(false);
   const [hostQuery, setHostQuery] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
   const localRequest = useRef(0);
   const remoteRequest = useRef(0);
   const remoteSession = useRef(0);
+  const remoteBusyRef = useRef(false);
+
+  function markRemoteBusy(value: boolean) {
+    remoteBusyRef.current = value;
+    setRemoteBusy(value);
+  }
 
   async function loadLocal(path?: string) {
     const request = localRequest.current + 1;
@@ -93,26 +106,29 @@ export function SftpView({ hosts, onConnect }: Props) {
 
   async function loadRemote(id: string, path: string) {
     const request = remoteRequest.current + 1;
+    const session = remoteSession.current;
     remoteRequest.current = request;
-    setRemoteBusy(true);
+    setBusyLabel("sftp.loading");
+    markRemoteBusy(true);
     setError("");
     try {
-      const next = await sftpList(id, path, remoteSession.current);
-      if (remoteRequest.current !== request) return null;
+      const next = await sftpList(id, path, session);
+      if (remoteRequest.current !== request || remoteSession.current !== session) return null;
       setHostId(id);
       setRemote(next);
       setRemotePick("");
       return next;
     } catch (cause) {
-      if (remoteRequest.current !== request) return null;
+      if (remoteRequest.current !== request || remoteSession.current !== session || explain(cause) === "主机已关闭") return null;
       setError(localizeError(locale, explain(cause)));
       return null;
     } finally {
-      if (remoteRequest.current === request) setRemoteBusy(false);
+      if (remoteRequest.current === request) markRemoteBusy(false);
     }
   }
 
   async function goRemote(id: string, path: string) {
+    if (remoteBusyRef.current) return false;
     setRemoteQuery("");
     const next = await loadRemote(id, normalizeRemote(path));
     if (next) setRemoteNav((nav) => pushNav(nav, next.path || path));
@@ -130,8 +146,10 @@ export function SftpView({ hosts, onConnect }: Props) {
     setRemoteNav(emptyNav);
     setRemoteQuery("");
     setRemotePick("");
-    setRemoteBusy(false);
+    markRemoteBusy(false);
     setPerm(null);
+    setPendingDelete(null);
+    setNameAsk(null);
     setMenu(null);
     setPicking(false);
     setHostQuery("");
@@ -156,6 +174,7 @@ export function SftpView({ hosts, onConnect }: Props) {
   }
 
   async function stepRemote(delta: number) {
+    if (remoteBusyRef.current) return;
     const path = remoteNav.trail[remoteNav.at + delta];
     if (path == null || !hostId) return;
     setRemoteQuery("");
@@ -175,6 +194,14 @@ export function SftpView({ hosts, onConnect }: Props) {
     const timer = window.setTimeout(() => setRemoteSlow(true), 250);
     return () => window.clearTimeout(timer);
   }, [remoteBusy]);
+
+  useEffect(() => {
+    if (!nameAsk) return;
+    const input = nameInput.current;
+    if (!input) return;
+    input.focus();
+    if (nameAsk.mode === "rename") input.select();
+  }, [nameAsk]);
 
   useEffect(() => {
     if (!menu) return;
@@ -220,7 +247,7 @@ export function SftpView({ hosts, onConnect }: Props) {
   }
 
   async function savePerm() {
-    if (!perm || perm.saving || !remote) return;
+    if (!perm || perm.saving || !remote || remoteBusyRef.current) return;
     if (!/^[0-7]{3,4}$/.test(perm.mode)) {
       setError(t("sftp.modeInvalid"));
       return;
@@ -229,32 +256,44 @@ export function SftpView({ hosts, onConnect }: Props) {
     const ticket = remoteSession.current;
     setPerm({ ...saving, saving: true });
     setError("");
-    setRemoteBusy(true);
+    setBusyLabel("sftp.saving");
+    markRemoteBusy(true);
     try {
       await sftpChmod(hostId, saving.path, saving.mode, ticket);
       if (remoteSession.current !== ticket) return;
       await loadRemote(hostId, remote.path);
       setPerm(null);
     } catch (cause) {
-      setRemoteBusy(false);
+      if (remoteSession.current !== ticket || explain(cause) === "主机已关闭") {
+        if (remoteSession.current === ticket) markRemoteBusy(false);
+        return;
+      }
+      markRemoteBusy(false);
       setPerm((current) => (current ? { ...current, saving: false } : current));
       setError(localizeError(locale, explain(cause)));
     }
   }
 
-  async function act(action: () => Promise<void>) {
+  async function act(action: () => Promise<void>, label: "sftp.loading" | "sftp.deleting" | "sftp.working" = "sftp.working") {
+    if (remoteBusyRef.current) return;
     const ticket = remoteSession.current;
     setError("");
-    setRemoteBusy(true);
+    setBusyLabel(label);
+    markRemoteBusy(true);
     try {
       await action();
       if (remoteSession.current !== ticket) return;
       if (hostId && remote) await loadRemote(hostId, remote.path);
-      else setRemoteBusy(false);
-      if (listing) await loadLocal(listing.path);
+      else markRemoteBusy(false);
     } catch (cause) {
-      setRemoteBusy(false);
-      setError(localizeError(locale, explain(cause)));
+      if (remoteSession.current !== ticket || explain(cause) === "主机已关闭") {
+        if (remoteSession.current === ticket) markRemoteBusy(false);
+        return;
+      }
+      const message = localizeError(locale, explain(cause));
+      if (hostId && remote && remoteSession.current === ticket) await loadRemote(hostId, remote.path);
+      if (remoteSession.current === ticket) setError(message);
+      else markRemoteBusy(false);
     }
   }
 
@@ -268,8 +307,10 @@ export function SftpView({ hosts, onConnect }: Props) {
     setTransferring(true);
     setTransfer({ direction, name, percent: 0, transferred: "", rate: "", eta: "", stalled: false, files: 1, phase: "connecting" });
     let unlisten = () => {};
+    let unlistenConflict = () => {};
     try {
       unlisten = await onSftpProgress((progress) => setTransfer(progress));
+      unlistenConflict = await onSftpConflict((next) => setConflict(next));
       await action();
       if (remoteSession.current !== ticket) return;
       if (direction === "upload") setRemoteQuery("");
@@ -283,11 +324,13 @@ export function SftpView({ hosts, onConnect }: Props) {
           if (activeHost && remotePath) await loadRemote(activeHost, remotePath);
           if (localPath) await loadLocal(localPath);
         }
-      } else {
+      } else if (remoteSession.current === ticket && message !== "主机已关闭") {
         setError(localizeError(locale, message));
       }
     } finally {
       unlisten();
+      unlistenConflict();
+      setConflict(null);
       setTransfer(null);
       setTransferring(false);
     }
@@ -302,6 +345,7 @@ export function SftpView({ hosts, onConnect }: Props) {
 
   function openFileMenu(side: "local" | "remote", row: FileRow, event: MouseEvent) {
     event.preventDefault();
+    window.getSelection()?.removeAllRanges();
     if (side === "local") setLocalPick(row.id);
     else setRemotePick(row.id);
     setMenu({ side, id: row.id, name: row.name, kind: row.kind, ...placeMenu(event) });
@@ -309,23 +353,40 @@ export function SftpView({ hosts, onConnect }: Props) {
 
   function openPaneMenu(side: "local" | "remote", event: MouseEvent) {
     event.preventDefault();
+    window.getSelection()?.removeAllRanges();
     setMenu({ side, id: "", name: "", kind: "", ...placeMenu(event) });
   }
 
-  async function renameRemote(entryPath: string, currentName: string) {
-    if (!remote) return;
-    const name = window.prompt(t("sftp.renamePrompt"), currentName)?.trim();
-    if (!name || name === currentName || name === "." || name === ".." || name.includes("/") || name.includes("\\")) return;
-    await act(() => sftpRename(hostId, entryPath, joinRemote(parentPath(entryPath), name), remoteSession.current));
+  function askName(mode: "rename" | "mkdir", path: string, value: string) {
+    setNameDraft(value);
+    setNameAsk({ mode, path, value });
+  }
+
+  function submitName() {
+    if (!nameAsk || !remote) return;
+    const name = nameDraft.trim();
+    if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\")) {
+      setError(t("sftp.nameInvalid"));
+      return;
+    }
+    const ask = nameAsk;
+    setNameAsk(null);
+    if (ask.mode === "rename") {
+      if (name === ask.value) return;
+      void act(() => sftpRename(hostId, ask.path, joinRemote(parentPath(ask.path), name), remoteSession.current));
+      return;
+    }
+    void act(() => sftpMkdir(hostId, joinRemote(remote.path, name), remoteSession.current));
   }
 
   const localRows = (listing?.entries ?? [])
     .filter((entry) => visibleName(entry.name, localQuery, showLocalDots))
-    .map((entry) => ({ id: entry.path, name: entry.name, kind: entry.kind, size: entry.size, modified: entry.modified }));
+    .map((entry) => ({ id: entry.path, name: entry.name, kind: entry.kind as string, size: entry.size, modified: entry.modified }));
   const remoteRows = (remote?.entries ?? [])
     .filter((entry) => visibleName(entry.name, remoteQuery, showRemoteDots))
-    .map((entry) => ({ id: entry.path, name: entry.name, kind: entry.kind, size: entry.size, modified: entry.modified }));
-  const fileLabels = { name: t("sftp.name"), modified: t("sftp.modified"), size: t("sftp.size"), kind: t("sftp.kind"), folder: t("sftp.folder"), file: t("sftp.file") };
+    .map((entry) => ({ id: entry.path, name: entry.name, kind: entry.kind as string, size: entry.size, modified: entry.modified }));
+  const fileLabels = { name: t("sftp.name"), modified: t("sftp.modified"), size: t("sftp.size"), kind: t("sftp.kind"), folder: t("sftp.folder"), file: t("sftp.file"), link: t("sftp.link") };
+
   useEffect(() => {
     if (localPick && !(listing?.entries.some((entry) => entry.path === localPick && visibleName(entry.name, localQuery, showLocalDots)))) {
       setLocalPick("");
@@ -407,22 +468,10 @@ export function SftpView({ hosts, onConnect }: Props) {
             <button type="button" disabled={remote.path === "." || remote.path === "/"} onClick={() => void goRemote(hostId, parentPath(remote.path))}>
               {t("sftp.up")}
             </button>
-            <PathField value={remotePathLabel(remote.path)} label={t("sftp.path")} onSubmit={(path) => goRemote(hostId, path)} />
+            <PathField value={remotePathLabel(remote.path)} label={t("sftp.path")} onSubmit={(path) => remoteBusyRef.current ? Promise.resolve(false) : goRemote(hostId, path)} />
           </div>
         )}
         <div className="library-tools">
-          <button
-            type="button"
-            className="ghost"
-            disabled={!localPick || !remote || transferring}
-            onClick={() => {
-              if (!remote || !localPick) return;
-              const name = listing?.entries.find((entry) => entry.path === localPick)?.name ?? localPick;
-              void runTransfer("upload", name, () => sftpUpload(hostId, localPick, remote.path));
-            }}
-          >
-            {t("sftp.upload")}
-          </button>
           <button
             type="button"
             className="ghost"
@@ -430,7 +479,7 @@ export function SftpView({ hosts, onConnect }: Props) {
             onClick={() => {
               if (!listing || !remotePick) return;
               const entry = remote?.entries.find((item) => item.path === remotePick);
-              void runTransfer("download", entry?.name ?? remotePick, () => sftpDownload(hostId, remotePick, listing.path, entry?.kind ?? "file"));
+              void runTransfer("download", entry?.name ?? remotePick, () => sftpDownload(hostId, remotePick, listing.path, entry?.kind ?? "file", remoteSession.current));
             }}
           >
             {t("sftp.download")}
@@ -440,8 +489,7 @@ export function SftpView({ hosts, onConnect }: Props) {
             className="ghost"
             disabled={!remote}
             onClick={() => {
-              const name = window.prompt(t("sftp.mkdir"));
-              if (name && remote) void act(() => sftpMkdir(hostId, joinRemote(remote.path, name), remoteSession.current));
+              if (remote) askName("mkdir", remote.path, "");
             }}
           >
             {t("sftp.mkdir")}
@@ -455,25 +503,19 @@ export function SftpView({ hosts, onConnect }: Props) {
             {t("sftp.closeHost")}
           </button>
         </div>
-        {error && <p className="form-error">{error}</p>}
         <FileRows
           rows={remoteRows}
           picked={remotePick}
           onPick={setRemotePick}
           onOpen={(row) => {
-            if (row.kind === "folder") {
-              void goRemote(hostId, childPath(remote?.path ?? ".", row.name));
-              return;
-            }
-            const entry = remote?.entries.find((item) => item.path === row.id);
-            if (entry?.kind === "file") openPerm(entry);
+            if (row.kind === "folder") void goRemote(hostId, childPath(remote?.path ?? ".", row.name));
           }}
           onMenu={(row, event) => openFileMenu("remote", row, event)}
           onBackgroundMenu={(event) => openPaneMenu("remote", event)}
           hiddenNote={remoteHiddenNote}
           emptyLabel={remoteQuery.trim() ? t("sftp.noMatch") : t("sftp.empty")}
           busy={remote ? remoteSlow : remoteBusy}
-          loadingLabel={t("sftp.loading")}
+          loadingLabel={t(busyLabel)}
           labels={fileLabels}
         />
         </>
@@ -499,13 +541,97 @@ export function SftpView({ hosts, onConnect }: Props) {
             </div>
             <h2>{t("sftp.connectTitle")}</h2>
             <p>{hosts.length === 0 ? t("sftp.noHosts") : t("sftp.connectCopy")}</p>
-            {error && <p className="form-error">{error}</p>}
             <button type="button" className="solid" disabled={hosts.length === 0} onClick={() => { setHostQuery(""); setPicking(true); }}>
               {t("sftp.pickHost")}
             </button>
           </div>
         )}
       </section>
+      {nameAsk && (
+        <div className="confirm-mask" role="presentation" onClick={() => setNameAsk(null)}>
+          <section className="confirm-card" role="dialog" aria-modal="true" aria-labelledby="sftp-name-title" onClick={(event) => event.stopPropagation()}>
+            <p id="sftp-name-title">{nameAsk.mode === "rename" ? t("sftp.rename") : t("sftp.mkdir")}</p>
+            <input
+              ref={nameInput}
+              className="confirm-input"
+              value={nameDraft}
+              aria-label={nameAsk.mode === "rename" ? t("sftp.renamePrompt") : t("sftp.mkdir")}
+              placeholder={nameAsk.mode === "rename" ? t("sftp.renamePrompt") : t("sftp.mkdir")}
+              spellCheck={false}
+              autoFocus
+              onChange={(event) => setNameDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  submitName();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setNameAsk(null);
+                }
+              }}
+            />
+            <div className="confirm-actions">
+              <button type="button" className="ghost" onClick={() => setNameAsk(null)}>
+                {t("sftp.deleteCancel")}
+              </button>
+              <button type="button" className="solid" onClick={() => submitName()}>
+                {t("sftp.nameConfirm")}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {conflict && (
+        <div className="confirm-mask" role="presentation">
+          <section className="confirm-card" role="dialog" aria-modal="true" aria-labelledby="sftp-conflict-title">
+            <p id="sftp-conflict-title">{t("sftp.conflict", { name: conflict.name })}</p>
+            <div className="confirm-actions wrap">
+              <button type="button" className="ghost" onClick={() => { setConflict(null); void sftpResolveConflict("cancel"); }}>
+                {t("sftp.deleteCancel")}
+              </button>
+              <button type="button" className="ghost" onClick={() => { setConflict(null); void sftpResolveConflict("skip"); }}>
+                {t("sftp.skip")}
+              </button>
+              {conflict.folder && (
+                <button type="button" className="ghost" onClick={() => { setConflict(null); void sftpResolveConflict("skipAll"); }}>
+                  {t("sftp.skipAll")}
+                </button>
+              )}
+              {conflict.folder && (
+                <button type="button" className="ghost" onClick={() => { setConflict(null); void sftpResolveConflict("overwriteAll"); }}>
+                  {t("sftp.overwriteAll")}
+                </button>
+              )}
+              <button type="button" className="solid" onClick={() => { setConflict(null); void sftpResolveConflict("overwrite"); }}>
+                {t("sftp.overwrite")}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {pendingDelete && (
+        <div className="confirm-mask" role="presentation" onClick={() => setPendingDelete(null)}>
+          <section className="confirm-card" role="dialog" aria-modal="true" aria-labelledby="sftp-delete-title" onClick={(event) => event.stopPropagation()}>
+            <p id="sftp-delete-title">{t(pendingDelete.kind === "folder" ? "sftp.deleteFolder" : "sftp.deleteFile", { name: pendingDelete.name })}</p>
+            <div className="confirm-actions">
+              <button type="button" className="ghost" onClick={() => setPendingDelete(null)}>
+                {t("sftp.deleteCancel")}
+              </button>
+              <button
+                type="button"
+                className="solid danger"
+                onClick={() => {
+                  const next = pendingDelete;
+                  setPendingDelete(null);
+                  void act(() => sftpRemove(hostId, next.id, next.kind, remoteSession.current), "sftp.deleting");
+                }}
+              >
+                {t("sftp.delete")}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
       {perm && (
         <section className="perm-panel">
           <header>
@@ -576,22 +702,17 @@ export function SftpView({ hosts, onConnect }: Props) {
             </button>
           )}
           {menu.id && menu.side === "local" && remote && (menu.kind === "file" || menu.kind === "folder") && (
-            <button type="button" disabled={transferring} onClick={() => { const id = menu.id; const name = menu.name; setMenu(null); void runTransfer("upload", name, () => sftpUpload(hostId, id, remote.path)); }}>
+            <button type="button" disabled={transferring} onClick={() => { const id = menu.id; const name = menu.name; setMenu(null); void runTransfer("upload", name, () => sftpUpload(hostId, id, remote.path, remoteSession.current)); }}>
               {t("sftp.toRemote")}
             </button>
           )}
-          {menu.id && menu.side === "remote" && listing && (menu.kind === "file" || menu.kind === "folder") && (
-            <button type="button" disabled={transferring} onClick={() => { const id = menu.id; const name = menu.name; const kind = menu.kind; setMenu(null); void runTransfer("download", name, () => sftpDownload(hostId, id, listing.path, kind)); }}>
-              {t("sftp.toLocal")}
-            </button>
-          )}
           {menu.id && menu.side === "remote" && (
-            <button type="button" onClick={() => { const id = menu.id; const name = menu.name; setMenu(null); void renameRemote(id, name); }}>
+            <button type="button" onClick={() => { const id = menu.id; const name = menu.name; setMenu(null); askName("rename", id, name); }}>
               {t("sftp.rename")}
             </button>
           )}
           {menu.id && menu.side === "remote" && (
-            <button type="button" className="danger" onClick={() => { const id = menu.id; const kind = menu.kind; setMenu(null); void act(() => sftpRemove(hostId, id, kind, remoteSession.current)); }}>
+            <button type="button" className="danger" onClick={() => { const id = menu.id; const kind = menu.kind; const name = menu.name; setMenu(null); setPendingDelete({ id, name, kind }); }}>
               {t("sftp.delete")}
             </button>
           )}
@@ -601,23 +722,11 @@ export function SftpView({ hosts, onConnect }: Props) {
               const side = menu.side;
               setMenu(null);
               if (side === "local") void loadLocal(listing?.path);
-              else if (hostId && remote) void loadRemote(hostId, remote.path);
+              else if (hostId && remote && !remoteBusyRef.current) void loadRemote(hostId, remote.path);
             }}
           >
             {t("sftp.refresh")}
           </button>
-          {menu.side === "remote" && remote && (
-            <button
-              type="button"
-              onClick={() => {
-                setMenu(null);
-                const name = window.prompt(t("sftp.mkdir"));
-                if (name && remote) void act(() => sftpMkdir(hostId, joinRemote(remote.path, name), remoteSession.current));
-              }}
-            >
-              {t("sftp.mkdir")}
-            </button>
-          )}
           <button
             type="button"
             onClick={() => {
@@ -874,7 +983,7 @@ function FileRows({
   emptyLabel: string;
   busy: boolean;
   loadingLabel: string;
-  labels: { name: string; modified: string; size: string; kind: string; folder: string; file: string };
+  labels: { name: string; modified: string; size: string; kind: string; folder: string; file: string; link: string };
 }) {
   return (
     <div className="file-pane">
@@ -905,7 +1014,7 @@ function FileRows({
           <span>{row.kind === "folder" ? `📁 ${row.name}` : row.name}</span>
           <span>{row.modified}</span>
           <span>{row.kind === "folder" ? "—" : formatSize(row.size)}</span>
-          <span>{row.kind === "folder" ? labels.folder : labels.file}</span>
+          <span>{row.kind === "folder" ? labels.folder : row.kind === "link" ? labels.link : labels.file}</span>
         </button>
       ))}
       {rows.length === 0 && !busy && hiddenNote && (

@@ -17,6 +17,7 @@ import {
   vaultUnlock,
 } from "../api";
 import { localizeError, useI18n } from "../i18n";
+import { useNotice } from "../toast";
 import type { ForwardRule, Host, Snippet, VaultStatus } from "../types";
 
 export function VaultPanel({ onChanged }: { onChanged: () => void }) {
@@ -24,7 +25,7 @@ export function VaultPanel({ onChanged }: { onChanged: () => void }) {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState("");
+  const setError = useNotice();
   const [open, setOpen] = useState(false);
 
   async function refresh() {
@@ -89,7 +90,6 @@ export function VaultPanel({ onChanged }: { onChanged: () => void }) {
           </button>
         </div>
       )}
-      {error && <p className="form-error">{error}</p>}
         </>
       )}
     </div>
@@ -104,7 +104,7 @@ export function ForwardPanel({ hosts }: { hosts: Host[] }) {
   const [bindPort, setBindPort] = useState(8080);
   const [targetHost, setTargetHost] = useState("127.0.0.1");
   const [targetPort, setTargetPort] = useState(80);
-  const [error, setError] = useState("");
+  const setError = useNotice();
 
   async function refresh() {
     setRows(await forwardsList().catch(() => []));
@@ -152,7 +152,6 @@ export function ForwardPanel({ hosts }: { hosts: Host[] }) {
           {t("forward.add")}
         </button>
       </div>
-      {error && <p className="form-error">{error}</p>}
       {rows.length === 0 ? (
         <p className="empty-copy">{t("forward.empty")}</p>
       ) : (
@@ -191,7 +190,7 @@ export function SnippetPanel({ onSend }: { onSend: (body: string) => string }) {
   const [rows, setRows] = useState<Snippet[]>([]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [error, setError] = useState("");
+  const setError = useNotice();
 
   async function refresh() {
     setRows(await snippetsList().catch(() => []));
@@ -224,7 +223,6 @@ export function SnippetPanel({ onSend }: { onSend: (body: string) => string }) {
           {t("snippets.add")}
         </button>
       </div>
-      {error && <p className="form-error">{error}</p>}
       {rows.length === 0 ? (
         <p className="empty-copy">{t("snippets.empty")}</p>
       ) : (

@@ -600,6 +600,75 @@ html.term-scroll-dragging * {
 .host-grid .empty-copy { grid-column: 1 / -1; margin: 28px 0 0; }
 
 .form-error { color: #b42318; font-size: 13px; }
+.toast-stack {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 220px;
+  max-width: 360px;
+  padding: 10px 8px 10px 14px;
+  border-radius: 10px;
+  background: #1d2430;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 10px 28px rgb(16 24 40 / 22%);
+}
+.toast span { flex: 1; min-width: 0; }
+.toast button {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 22px;
+  cursor: pointer;
+}
+.toast button:hover { background: rgb(255 255 255 / 12%); }
+.sftp-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 8px 6px 8px 12px;
+  border-radius: 8px;
+  background: #fef3f2;
+  color: #b42318;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.sftp-error span { flex: 1; min-width: 0; }
+.sftp-error button {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 24px;
+  cursor: pointer;
+}
+.sftp-error button:hover { background: color-mix(in srgb, #b42318 10%, transparent); }
 
 .plain-list, .recent-list, .sftp-remote ul { list-style: none; margin: 0; padding: 0; }
 
@@ -647,6 +716,36 @@ html.term-scroll-dragging * {
 .sftp:has(.transfer-bar) { grid-template-rows: minmax(0, 1fr) auto; }
 .sftp-local { grid-column: 1; grid-row: 1; }
 .sftp-remote { grid-column: 2; grid-row: 1; }
+
+.confirm-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(16 24 40 / 28%);
+}
+.confirm-card {
+  width: min(360px, calc(100vw - 32px));
+  padding: 18px 18px 14px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 16px 40px rgb(16 24 40 / 18%);
+}
+.confirm-card p { margin: 0 0 16px; font-size: 14px; line-height: 1.5; }
+.confirm-input {
+  width: 100%;
+  height: 34px;
+  margin: 0 0 14px;
+  padding: 0 10px;
+  border: 1px solid #d9dee6;
+  border-radius: 8px;
+  font: inherit;
+}
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.confirm-actions.wrap { flex-wrap: wrap; }
+.confirm-actions .solid.danger { background: #b42318; color: #fff; }
 
 .perm-panel {
   position: absolute;
@@ -860,11 +959,14 @@ html.term-scroll-dragging * {
   border-radius: 8px;
   text-align: left;
   color: #344054;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .file-row.head { color: #98a2b3; font-size: 12px; }
 
 .file-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row span:first-child { white-space: pre; }
 
 .sftp-remote {
   display: flex;
