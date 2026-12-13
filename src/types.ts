@@ -45,15 +45,14 @@ export type DirListing = {
   entries: DirEntry[];
 };
 
-export type SessionKind = "local" | "ssh" | "serial";
+export type SessionKind = "local" | "ssh";
 
 export type TabItem =
   | { id: "vaults"; kind: "vaults"; title: string }
   | { id: "sftp"; kind: "sftp"; title: string }
   | { id: string; kind: "launcher"; title: string }
   | { id: string; kind: "local"; title: string; sessionId: string }
-  | { id: string; kind: "ssh"; title: string; sessionId: string; hostId: string }
-  | { id: string; kind: "serial"; title: string; sessionId: string; device: string; baud: number };
+  | { id: string; kind: "ssh"; title: string; sessionId: string; hostId: string };
 
 export type RemoteEntry = {
   name: string;
@@ -90,7 +89,3 @@ export type ForwardRule = {
   running: boolean;
 };
 
-export type SerialDevice = {
-  path: string;
-  name: string;
-};

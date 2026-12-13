@@ -48,7 +48,7 @@ function TabIcon({ kind }: { kind: TabItem["kind"] }) {
 }
 
 function isSession(tab: TabItem) {
-  return tab.kind === "local" || tab.kind === "ssh" || tab.kind === "serial";
+  return tab.kind === "local" || tab.kind === "ssh";
 }
 
 function placeTabs(tabs: TabItem[]): TabItem[] {
@@ -168,13 +168,6 @@ export default function App() {
     splitSession("x", { id: sessionId, kind: "ssh", title: host.label, sessionId, hostId: host.id });
   }, [splitSession]);
 
-  const openSerial = useCallback((device: string, baud: number) => {
-    const sessionId = crypto.randomUUID();
-    const name = device.split("/").pop() || device;
-    setTabs((current) => placeTabs([...current.filter((item) => item.kind !== "launcher"), { id: sessionId, kind: "serial", title: name, sessionId, device, baud }]));
-    setActiveId(sessionId);
-  }, []);
-
   const sendSnippet = useCallback((body: string) => {
     const tab = tabs.find((item) => item.id === activeId);
     if (!tab || !isSession(tab)) return t("snippets.needTerm");
@@ -252,7 +245,6 @@ export default function App() {
     if (tab.kind === "vaults") return { ...tab, title: t("tab.hosts") };
     if (tab.kind === "sftp") return { ...tab, title: t("tab.sftp") };
     if (tab.kind === "launcher") return { ...tab, title: t("tab.new") };
-    if (tab.kind === "serial") return { ...tab, title: tab.title || t("tab.serial") };
     return tab;
   });
   const active = displayTabs.find((tab) => tab.id === activeId) ?? displayTabs[0];
@@ -340,15 +332,13 @@ export default function App() {
               onChange={setLayout}
               renderLeaf={(id) => {
                 const tab = sessions.find((item) => item.id === id);
-                if (!tab || (tab.kind !== "local" && tab.kind !== "ssh" && tab.kind !== "serial")) return null;
+                if (!tab) return null;
                 return (
                   <div className={tab.id === active.id ? "split-leaf focused" : "split-leaf"} onMouseDown={() => setActiveId(tab.id)}>
                     <TerminalPane
                       sessionId={tab.sessionId}
                       kind={tab.kind}
                       hostId={tab.kind === "ssh" ? tab.hostId : undefined}
-                      device={tab.kind === "serial" ? tab.device : undefined}
-                      baud={tab.kind === "serial" ? tab.baud : undefined}
                       active={tab.id === active.id && onTerminal}
                       theme={theme}
                       fontSize={fontSize}
@@ -369,8 +359,6 @@ export default function App() {
                 sessionId={tab.sessionId}
                 kind={tab.kind}
                 hostId={tab.kind === "ssh" ? tab.hostId : undefined}
-                device={tab.kind === "serial" ? tab.device : undefined}
-                baud={tab.kind === "serial" ? tab.baud : undefined}
                 active={tab.id === active.id}
                 theme={theme}
                 fontSize={fontSize}
@@ -382,7 +370,7 @@ export default function App() {
           ),
         )}
         {active.kind === "vaults" && (
-          <HostsView hosts={hosts} onChanged={refreshHosts} onOpenLocal={openLocal} onConnect={connectHost} onSplitConnect={splitHost} onOpenSerial={openSerial} onSendSnippet={sendSnippet} />
+          <HostsView hosts={hosts} onChanged={refreshHosts} onOpenLocal={openLocal} onConnect={connectHost} onSplitConnect={splitHost} onSendSnippet={sendSnippet} />
         )}
         {active.kind === "sftp" && <SftpView hosts={hosts} onConnect={connectHost} />}
         {active.kind === "launcher" && <NewTabView hosts={hosts} onOpenLocal={openLocal} onConnect={connectHost} />}

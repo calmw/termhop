@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { decodeBase64, explain, onTermData, onTermExit, termClose, termOpenLocal, termOpenSerial, termOpenSsh, termResize, termWrite } from "../api";
+import { decodeBase64, explain, onTermData, onTermExit, termClose, termOpenLocal, termOpenSsh, termResize, termWrite } from "../api";
 import { localizeError, translate, useI18n } from "../i18n";
 import { terminalFontStack } from "../fonts";
 import { toXtermTheme, type TermPalette } from "../themes";
@@ -11,8 +11,6 @@ type Props = {
   sessionId: string;
   kind: SessionKind;
   hostId?: string;
-  device?: string;
-  baud?: number;
   active: boolean;
   theme: TermPalette;
   fontSize: number;
@@ -21,7 +19,7 @@ type Props = {
   showImage: boolean;
 };
 
-export function TerminalPane({ sessionId, kind, hostId, device, baud, active, theme, fontSize, lineHeight, fontFamily, showImage }: Props) {
+export function TerminalPane({ sessionId, kind, hostId, active, theme, fontSize, lineHeight, fontFamily, showImage }: Props) {
   const { locale } = useI18n();
   const localeRef = useRef(locale);
   localeRef.current = locale;
@@ -78,9 +76,7 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
       const opening =
         kind === "ssh" && hostId
           ? termOpenSsh(sessionId, hostId, cols, rows)
-          : kind === "serial" && device
-            ? termOpenSerial(sessionId, device, baud || 115200)
-            : termOpenLocal(sessionId, cols, rows);
+          : termOpenLocal(sessionId, cols, rows);
       opening.catch((error) => {
         term.write(`\r\n\x1b[31m${localizeError(localeRef.current, explain(error))}\x1b[0m\r\n`);
       });
@@ -137,7 +133,7 @@ export function TerminalPane({ sessionId, kind, hostId, device, baud, active, th
       termRef.current = null;
       fitRef.current = null;
     };
-  }, [sessionId, kind, hostId, device, baud]);
+  }, [sessionId, kind, hostId]);
 
   useEffect(() => {
     const term = termRef.current;

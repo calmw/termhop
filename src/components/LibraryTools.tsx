@@ -6,7 +6,6 @@ import {
   forwardsSave,
   forwardsStart,
   forwardsStop,
-  serialList,
   snippetsDelete,
   snippetsList,
   snippetsSave,
@@ -18,7 +17,7 @@ import {
   vaultUnlock,
 } from "../api";
 import { localizeError, useI18n } from "../i18n";
-import type { ForwardRule, Host, SerialDevice, Snippet, VaultStatus } from "../types";
+import type { ForwardRule, Host, Snippet, VaultStatus } from "../types";
 
 export function VaultPanel({ onChanged }: { onChanged: () => void }) {
   const { locale, t } = useI18n();
@@ -26,6 +25,7 @@ export function VaultPanel({ onChanged }: { onChanged: () => void }) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
 
   async function refresh() {
     setStatus(await vaultStatus().catch(() => null));
@@ -48,10 +48,16 @@ export function VaultPanel({ onChanged }: { onChanged: () => void }) {
     }
   }
 
+  const summary = status?.configured ? (status.unlocked ? t("vault.unlocked") : t("vault.locked")) : t("vault.unset");
+
   return (
-    <div className="tool-card">
-      <strong>{t("vault.title")}</strong>
-      <p className="form-note">{status?.configured ? (status.unlocked ? t("vault.unlocked") : t("vault.locked")) : t("vault.unset")}</p>
+    <div className="tool-card vault-card">
+      <button type="button" className="vault-toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <strong>{t("vault.title")}</strong>
+        <span>{summary}</span>
+      </button>
+      {open && (
+        <>
       <p className="form-note">{t("vault.note")}</p>
       {!status?.configured && (
         <div className="tool-form">
@@ -84,6 +90,8 @@ export function VaultPanel({ onChanged }: { onChanged: () => void }) {
         </div>
       )}
       {error && <p className="form-error">{error}</p>}
+        </>
+      )}
     </div>
   );
 }
@@ -239,52 +247,6 @@ export function SnippetPanel({ onSend }: { onSend: (body: string) => string }) {
               </button>
               <button type="button" className="ghost danger" onClick={() => snippetsDelete(row.id).then(refresh)}>
                 {t("snippets.delete")}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-export function SerialPanel({ onOpen }: { onOpen: (path: string, baud: number) => void }) {
-  const { t } = useI18n();
-  const [devices, setDevices] = useState<SerialDevice[]>([]);
-  const [baud, setBaud] = useState(115200);
-
-  function refresh() {
-    serialList().then(setDevices).catch(() => setDevices([]));
-  }
-
-  useEffect(() => {
-    refresh();
-  }, []);
-
-  return (
-    <div className="plain-page">
-      <h2>{t("serial.title")}</h2>
-      <div className="library-tools">
-        <label>
-          {t("serial.baud")}
-          <input type="number" value={baud} onChange={(event) => setBaud(Number(event.target.value))} />
-        </label>
-        <button type="button" className="ghost" onClick={refresh}>
-          {t("serial.refresh")}
-        </button>
-      </div>
-      {devices.length === 0 ? (
-        <p className="empty-copy">{t("serial.empty")}</p>
-      ) : (
-        <ul className="tool-list">
-          {devices.map((device) => (
-            <li key={device.path}>
-              <span>
-                <strong>{device.name}</strong>
-                <em>{device.path}</em>
-              </span>
-              <button type="button" className="solid" onClick={() => onOpen(device.path, baud)}>
-                {t("serial.open")}
               </button>
             </li>
           ))}

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { DirListing, ForwardRule, Host, HostInput, RemoteListing, SerialDevice, Snippet, VaultStatus } from "./types";
+import type { DirListing, ForwardRule, Host, HostInput, RemoteListing, Snippet, VaultStatus } from "./types";
 
 export function hostsList() {
   return invoke<Host[]>("hosts_list");
@@ -24,14 +24,6 @@ export function termOpenLocal(id: string, cols: number, rows: number) {
 
 export function termOpenSsh(id: string, hostId: string, cols: number, rows: number) {
   return invoke<void>("term_open_ssh", { id, hostId, cols, rows });
-}
-
-export function termOpenSerial(id: string, path: string, baud: number) {
-  return invoke<void>("term_open_serial", { id, path, baud });
-}
-
-export function serialList() {
-  return invoke<SerialDevice[]>("serial_list");
 }
 
 export function sftpList(hostId: string, path: string) {

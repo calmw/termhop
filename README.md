@@ -26,7 +26,7 @@ The longer docs under `docs/` are written in Chinese. This page is enough to bui
 - Tabs can split left/right or top/bottom, and splits can nest. Terminal tabs sit on the left. **Hosts** and **SFTP** stay pinned at the right.
 - 14 terminal themes. TermHop Dark is the default. A terminal can use a background image and an opacity slider.
 - SFTP shows a local directory beside a remote one. Uploads, downloads, and editing a remote text file use their own `sftp` connection.
-- Port forwards, saved command snippets, and local serial ports are on the Hosts page. A master password encrypts saved secrets, and Touch ID can unlock that vault on macOS.
+- Port forwards and saved command snippets are on the Hosts page. A master password encrypts saved secrets, and Touch ID can unlock that vault on macOS.
 - The window minimum is **1040×640**. Drag the empty part of the top bar to move the window. Double-click that empty area to zoom.
 
 Shortcuts: `Cmd+T` opens another local terminal. `Cmd+K` opens the new-tab page.

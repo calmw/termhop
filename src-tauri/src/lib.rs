@@ -1,7 +1,6 @@
 mod db;
 mod files;
 mod forward;
-mod serial;
 mod sftp;
 mod sshutil;
 mod term;
@@ -30,8 +29,6 @@ pub fn run() {
             forward::forwards_delete,
             forward::forwards_start,
             forward::forwards_stop,
-            serial::serial_list,
-            serial::term_open_serial,
             sftp::sftp_list,
             sftp::sftp_mkdir,
             sftp::sftp_rename,

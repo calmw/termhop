@@ -103,12 +103,6 @@ pub(crate) fn open_filled(
     open_session(app, hub, id, cmd, cols, rows, fill)
 }
 
-pub(crate) fn adopt(hub: &Hub, id: &str, tx: std::sync::mpsc::Sender<PipeCmd>) -> Result<(), String> {
-    term_close_id(hub, id);
-    hub.txs.lock().map_err(|err| err.to_string())?.insert(id.to_string(), tx);
-    Ok(())
-}
-
 fn open_session(
     app: &AppHandle,
     hub: &Hub,
