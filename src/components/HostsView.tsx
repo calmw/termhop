@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { explain, hostsDelete, hostsSave } from "../api";
 import { localizeError, useI18n, type MessageKey } from "../i18n";
 import type { Host, HostInput } from "../types";
@@ -54,9 +54,29 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitCon
   const [draft, setDraft] = useState<HostInput | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [menu, setMenu] = useState<{ hostId: string; x: number; y: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const visible = useMemo(() => hosts.filter((host) => matches(host, query)), [hosts, query]);
   const selected = hosts.find((host) => host.id === selectedId) ?? null;
+  const menuHost = hosts.find((host) => host.id === menu?.hostId) ?? null;
+
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenu(null);
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      setMenu(null);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointer);
+    };
+  }, [menu]);
 
   async function saveDraft() {
     if (!draft) return;
@@ -91,17 +111,98 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitCon
     });
   }
 
-  async function removeSelected() {
-    if (!selected) return;
-    if (!window.confirm(t("host.deleteConfirm", { label: selected.label }))) return;
-    await hostsDelete(selected.id);
-    setSelectedId(null);
-    setDraft(null);
+  async function removeHost(host: Host) {
+    if (!window.confirm(t("host.deleteConfirm", { label: host.label }))) return;
+    await hostsDelete(host.id);
+    if (selectedId === host.id) setSelectedId(null);
+    if (draft?.id === host.id) setDraft(null);
+    setMenu(null);
     onChanged();
   }
 
+  async function duplicateHost(host: Host) {
+    setMenu(null);
+    setError("");
+    try {
+      const saved = await hostsSave({
+        label: t("host.copyName", { label: host.label }),
+        hostname: host.hostname,
+        port: host.port,
+        username: host.username,
+        groupName: host.groupName,
+        color: host.color,
+        keyPath: host.keyPath,
+        authMethod: host.authMethod === "agent" ? "agent" : host.authMethod === "key" ? "key" : "password",
+        password: host.password,
+        forwardAgent: host.forwardAgent,
+        totpSecret: host.totpSecret,
+      });
+      setSelectedId(saved.id);
+      onChanged();
+    } catch (cause) {
+      setError(localizeError(locale, explain(cause)));
+    }
+  }
+
+  async function connectQuery() {
+    const needle = query.trim();
+    const exact = visible.filter((host) => sameDestination(host, needle));
+    if (exact.length === 1) {
+      onConnect(exact[0]);
+      return;
+    }
+    if (needle && visible.length === 1) {
+      onConnect(visible[0]);
+      return;
+    }
+    const parsed = parseDestination(needle);
+    if (!parsed) return;
+    const existing = hosts.find(
+      (host) =>
+        host.hostname.toLowerCase() === parsed.hostname.toLowerCase() &&
+        host.port === parsed.port &&
+        (parsed.username === "" || host.username.toLowerCase() === parsed.username.toLowerCase()),
+    );
+    if (existing) {
+      onConnect(existing);
+      return;
+    }
+    setError("");
+    try {
+      const saved = await hostsSave({
+        label: "",
+        hostname: parsed.hostname,
+        port: parsed.port,
+        username: parsed.username,
+        groupName: t("group.personal"),
+        color: "orange",
+        keyPath: "",
+        authMethod: "password",
+        password: "",
+        forwardAgent: false,
+        totpSecret: "",
+      });
+      onChanged();
+      onConnect(saved);
+    } catch (cause) {
+      setError(localizeError(locale, explain(cause)));
+    }
+  }
+
+  function openMenu(host: Host, event: MouseEvent) {
+    event.preventDefault();
+    setSelectedId(host.id);
+    const width = 196;
+    const height = 214;
+    setMenu({
+      hostId: host.id,
+      x: Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8)),
+    });
+  }
+
   return (
-    <div className="library">
+    <div className="library" onContextMenu={(event) => event.preventDefault()}>
       <aside className="rail">
         {sections.map((item) => (
           <button
@@ -123,6 +224,11 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitCon
                 <input
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    void connectQuery();
+                  }}
                   placeholder={t("host.search")}
                 />
                 <button type="button" className="ghost" disabled={!selected} onClick={() => selected && onConnect(selected)}>
@@ -146,13 +252,14 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitCon
                   {t("host.terminal")}
                 </button>
                 {selected && (
-                  <button type="button" className="ghost danger" onClick={removeSelected}>
+                  <button type="button" className="ghost danger" onClick={() => void removeHost(selected)}>
                     {t("host.delete")}
                   </button>
                 )}
               </div>
             </div>
             <VaultPanel onChanged={onChanged} />
+            {error && !draft && <p className="form-error">{error}</p>}
             <div className="host-grid">
               {visible.map((host) => (
                 <button
@@ -161,6 +268,7 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitCon
                   className={host.id === selectedId ? "host-card selected" : "host-card"}
                   onClick={() => editHost(host)}
                   onDoubleClick={() => onConnect(host)}
+                  onContextMenu={(event) => openMenu(host, event)}
                 >
                   <HostMark color={host.color} />
                   <span>
@@ -272,19 +380,25 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitCon
           </div>
           {draft.authMethod === "password" ? (
             <label>
-              <span className="label-row">
-                {t("form.password")}
-                <button type="button" className="text-btn" onClick={() => setShowPassword((shown) => !shown)}>
-                  {showPassword ? t("form.hide") : t("form.show")}
+              {t("form.password")}
+              <span className="secret-field">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={draft.password}
+                  autoComplete="off"
+                  onChange={(event) => setDraft({ ...draft, password: event.target.value })}
+                  placeholder={t("form.passwordPlaceholder")}
+                />
+                <button
+                  type="button"
+                  className="secret-toggle"
+                  aria-pressed={showPassword}
+                  aria-label={showPassword ? t("form.hide") : t("form.show")}
+                  onClick={() => setShowPassword((shown) => !shown)}
+                >
+                  <EyeIcon open={showPassword} />
                 </button>
               </span>
-              <input
-                type={showPassword ? "text" : "password"}
-                value={draft.password}
-                autoComplete="off"
-                onChange={(event) => setDraft({ ...draft, password: event.target.value })}
-                placeholder={t("form.passwordPlaceholder")}
-              />
             </label>
           ) : (
             <label>
@@ -334,14 +448,9 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitCon
           </p>
           <div className="drawer-actions">
           {selected && (
-            <>
-              <button type="button" className="solid wide" onClick={() => onConnect(selected)}>
-                {t("host.connect")}
-              </button>
-              <button type="button" className="ghost wide" onClick={() => onSplitConnect(selected)}>
-                {t("split.host")}
-              </button>
-            </>
+            <button type="button" className="solid wide" onClick={() => onConnect(selected)}>
+              {t("host.connect")}
+            </button>
           )}
           <button type="button" className={selected ? "ghost wide" : "solid wide"} onClick={saveDraft}>
             {t("form.save")}
@@ -349,7 +458,118 @@ export function HostsView({ hosts, onChanged, onOpenLocal, onConnect, onSplitCon
           </div>
         </aside>
       )}
+      {menu && menuHost && (
+        <div ref={menuRef} className="host-menu" style={{ left: menu.x, top: menu.y }} role="menu">
+          <button
+            type="button"
+            role="menuitem"
+            className="primary"
+            onClick={() => {
+              setMenu(null);
+              onConnect(menuHost);
+            }}
+          >
+            {t("host.connect")}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setMenu(null);
+              onSplitConnect(menuHost);
+            }}
+          >
+            {t("split.host")}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setMenu(null);
+              editHost(menuHost);
+            }}
+          >
+            {t("host.edit")}
+          </button>
+          <button type="button" role="menuitem" onClick={() => void duplicateHost(menuHost)}>
+            {t("host.duplicate")}
+          </button>
+          <button type="button" role="menuitem" className="danger" onClick={() => void removeHost(menuHost)}>
+            {t("host.delete")}
+          </button>
+        </div>
+      )}
     </div>
+  );
+}
+
+function sameDestination(host: Host, query: string) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return false;
+  const dest = `${host.username}@${host.hostname}`.toLowerCase();
+  return (
+    host.label.toLowerCase() === needle ||
+    host.hostname.toLowerCase() === needle ||
+    dest === needle ||
+    `${dest}:${host.port}` === needle
+  );
+}
+
+function parseDestination(raw: string): { username: string; hostname: string; port: number } | null {
+  const text = raw.trim();
+  if (!text || /\s/.test(text)) return null;
+  let username = "";
+  let rest = text;
+  const at = text.lastIndexOf("@");
+  if (at > 0) {
+    username = text.slice(0, at);
+    rest = text.slice(at + 1);
+    if (!username || !rest) return null;
+  }
+  let hostname = rest;
+  let port = 22;
+  if (rest.startsWith("[")) {
+    const end = rest.indexOf("]");
+    if (end <= 1) return null;
+    hostname = rest.slice(1, end);
+    const suffix = rest.slice(end + 1);
+    if (suffix) {
+      if (!suffix.startsWith(":")) return null;
+      port = Number(suffix.slice(1));
+    }
+  } else {
+    const colon = rest.lastIndexOf(":");
+    if (colon > 0) {
+      const hostPart = rest.slice(0, colon);
+      const portPart = rest.slice(colon + 1);
+      if (hostPart && /^\d+$/.test(portPart)) {
+        hostname = hostPart;
+        port = Number(portPart);
+      }
+    }
+  }
+  if (!hostname || hostname.startsWith("-") || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+  const looksLikeHost = username !== "" || hostname === "localhost" || hostname.includes(".") || /^\d+$/.test(hostname);
+  if (!looksLikeHost) return null;
+  return { username, hostname, port };
+}
+
+function EyeIcon({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      {open ? (
+        <>
+          <path d="M2.2 2.4 13.8 13.6" />
+          <path d="M6.4 6.6a1.8 1.8 0 0 0 2.5 2.5" />
+          <path d="M4.1 4.7C2.8 5.7 1.8 7 1.8 8c0 0 2.2 3.6 6.2 3.6 1 .1 1.9-.2 2.7-.6M6.7 4.5A7 7 0 0 1 8 4.4c4 0 6.2 3.6 6.2 3.6a12 12 0 0 1-1.5 1.9" />
+        </>
+      ) : (
+        <>
+          <path d="M1.6 8S4 4.4 8 4.4 14.4 8 14.4 8 12 11.6 8 11.6 1.6 8 1.6 8z" />
+          <circle cx="8" cy="8" r="1.7" />
+        </>
+      )}
+    </svg>
   );
 }
 
@@ -363,10 +583,10 @@ function matches(host: Host, query: string) {
   return host.username.toLowerCase().includes(at[1]) && host.hostname.toLowerCase().includes(at[2]);
 }
 
-export function HostMark({ color }: { color: string }) {
+export function HostMark({ color, compact }: { color: string; compact?: boolean }) {
   const value = colors.find((item) => item.id === color)?.value ?? colors[0].value;
   return (
-    <span className="host-mark" style={{ background: value }}>
+    <span className={compact ? "host-mark compact" : "host-mark"} style={{ background: value }}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M3 4.5h10M3 8h6M3 11.5h8" />
       </svg>

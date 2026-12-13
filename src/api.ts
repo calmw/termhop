@@ -38,20 +38,36 @@ export function sftpRemove(hostId: string, path: string, kind: string) {
   return invoke<void>("sftp_remove", { hostId, path, kind });
 }
 
+export function sftpRename(hostId: string, from: string, to: string) {
+  return invoke<void>("sftp_rename", { hostId, from, to });
+}
+
+export type TransferProgress = {
+  direction: "upload" | "download";
+  name: string;
+  percent: number;
+  transferred: string;
+  rate: string;
+  eta: string;
+  stalled: boolean;
+  files: number;
+  phase: "connecting" | "transfer";
+};
+
 export function sftpUpload(hostId: string, localPath: string, remoteDir: string) {
   return invoke<void>("sftp_upload", { hostId, localPath, remoteDir });
 }
 
-export function sftpDownload(hostId: string, remotePath: string, localDir: string) {
-  return invoke<void>("sftp_download", { hostId, remotePath, localDir });
+export function sftpDownload(hostId: string, remotePath: string, localDir: string, kind: string) {
+  return invoke<void>("sftp_download", { hostId, remotePath, localDir, kind });
 }
 
-export function sftpRead(hostId: string, path: string) {
-  return invoke<{ path: string; content: string }>("sftp_read", { hostId, path });
+export function onSftpProgress(handler: (progress: TransferProgress) => void): Promise<UnlistenFn> {
+  return listen<TransferProgress>("sftp-progress", (event) => handler(event.payload));
 }
 
-export function sftpWrite(hostId: string, path: string, content: string) {
-  return invoke<void>("sftp_write", { hostId, path, content });
+export function sftpChmod(hostId: string, path: string, mode: string) {
+  return invoke<void>("sftp_chmod", { hostId, path, mode });
 }
 
 export function vaultStatus() {

@@ -60,6 +60,7 @@ export type RemoteEntry = {
   kind: "folder" | "file";
   size: number;
   modified: string;
+  mode: string;
 };
 
 export type RemoteListing = {

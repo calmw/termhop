@@ -26,7 +26,7 @@ pub struct DirEntry {
 #[tauri::command]
 pub fn list_dir(path: Option<String>) -> Result<DirListing, String> {
     let current = match path.filter(|value| !value.trim().is_empty()) {
-        Some(value) => PathBuf::from(value),
+        Some(value) => expand_tilde(value.trim()),
         None => home_dir()?,
     };
     let meta = fs::metadata(&current).map_err(|err| format!("无法打开目录: {err}"))?;
@@ -83,6 +83,18 @@ pub fn list_dir(path: Option<String>) -> Result<DirListing, String> {
 
 fn home_dir() -> Result<PathBuf, String> {
     dirs::home_dir().ok_or_else(|| "找不到用户主目录".into())
+}
+
+fn expand_tilde(value: &str) -> PathBuf {
+    if value == "~" {
+        return home_dir().unwrap_or_else(|_| PathBuf::from(value));
+    }
+    if let Some(rest) = value.strip_prefix("~/") {
+        if let Ok(home) = home_dir() {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(value)
 }
 
 fn format_time(time: SystemTime) -> String {
