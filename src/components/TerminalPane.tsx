@@ -100,17 +100,20 @@ export function TerminalPane({ sessionId, kind, hostId, active, theme, fontSize,
         navigator.clipboard.writeText(term.getSelection()).catch(() => undefined);
         return false;
       }
-      if (key === "v") {
-        navigator.clipboard
-          .readText()
-          .then((text) => {
-            if (text) termWrite(sessionId, text).catch(() => undefined);
-          })
-          .catch(() => undefined);
-        return false;
-      }
+      // Leave Cmd+V alone so the browser can fire a real paste event.
+      // navigator.clipboard.readText() is programmatic and shows macOS's Paste prompt.
       return true;
     });
+
+    const onPaste = (event: ClipboardEvent) => {
+      const text = event.clipboardData?.getData("text/plain");
+      if (!text) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      termWrite(sessionId, text).catch(() => undefined);
+    };
+    // Capture the paste gesture itself; clipboardData is available without a permission prompt.
+    element.addEventListener("paste", onPaste, true);
 
     const observer = new ResizeObserver(() => {
       if (!activeRef.current) return;
@@ -124,6 +127,7 @@ export function TerminalPane({ sessionId, kind, hostId, active, theme, fontSize,
       disposed = true;
       onData.dispose();
       onResize.dispose();
+      element.removeEventListener("paste", onPaste, true);
       observer.disconnect();
       ready.then(() => {
         unlistens.forEach((stop) => stop());
