@@ -26,7 +26,7 @@ src-tauri/                Rust 与 Tauri 配置
   src/files.rs            本机目录
 ```
 
-`node_modules/`、`dist/`、`src-tauri/target/`、`releases/` 不提交。安装包放在 GitHub Release 上。数据库在系统数据目录，不在仓库里。
+`node_modules/`、`dist/`、`src-tauri/target/`、`releases/` 不提交。数据库在系统数据目录，不在仓库里。
 
 ## 常用命令
 
@@ -61,8 +61,6 @@ npm run tauri build -- --bundles nsis
 ```
 
 产物：`src-tauri/target/release/bundle/nsis/TermHop_0.1.0_x64-setup.exe`
-
-推送到 `main` 时，GitHub Actions 会打 Mac（Apple Silicon）和 Windows 安装包，并替换 [v0.1.0 Release](https://github.com/calmw/termhop/releases/tag/v0.1.0) 上的 `TermHop_0.1.0_aarch64.dmg` 和 `TermHop_0.1.0_x64-setup.exe`。这个 tag 停在第一次发布时的提交，之后只换附件。本地仍可以用上面的命令自己打包。
 
 第一次 Rust 编译会比较久。改界面时 Vite 热更新。改 `src-tauri` 时 Tauri 重新编译并刷新窗口。改 `tauri.conf.json` 或 `capabilities/` 也会触发重新编译。
 

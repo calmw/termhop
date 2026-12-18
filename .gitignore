@@ -12,7 +12,7 @@ dist
 dist-ssr
 *.local
 
-# Installers are published as GitHub Release assets.
+# Local installer copies
 releases/
 
 # Editor directories and files
